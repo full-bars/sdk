@@ -331,6 +331,12 @@ type PacketStats struct {
 	RemoteEgressByteCount    int64
 	RemoteIngressPacketCount int64
 	RemoteIngressByteCount   int64
+	// RemoteIngressByteCountV6 and RemoteEgressByteCountV6 are the parts of
+	// RemoteIngressByteCount and RemoteEgressByteCount carried in IPv6 packets.
+	// Every remote byte is counted in exactly one family, so the IPv4 parts are
+	// the totals minus these.
+	RemoteIngressByteCountV6 int64
+	RemoteEgressByteCountV6  int64
 	LocalEgressPacketCount   int64
 	LocalEgressByteCount     int64
 	LocalIngressPacketCount  int64

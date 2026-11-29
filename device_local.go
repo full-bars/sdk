@@ -7367,8 +7367,10 @@ func addConnectPacketStats(out *connect.PacketStats, add *connect.PacketStats) {
 	}
 	out.RemoteEgressPacketCount += add.RemoteEgressPacketCount
 	out.RemoteEgressByteCount += add.RemoteEgressByteCount
+	out.RemoteEgressByteCountV6 += add.RemoteEgressByteCountV6
 	out.RemoteIngressPacketCount += add.RemoteIngressPacketCount
 	out.RemoteIngressByteCount += add.RemoteIngressByteCount
+	out.RemoteIngressByteCountV6 += add.RemoteIngressByteCountV6
 	out.LocalEgressPacketCount += add.LocalEgressPacketCount
 	out.LocalEgressByteCount += add.LocalEgressByteCount
 	out.LocalIngressPacketCount += add.LocalIngressPacketCount
@@ -7452,8 +7454,10 @@ func packetStatsFlatFromConnect(packetStats *connect.PacketStats) *PacketStats {
 	return &PacketStats{
 		RemoteEgressPacketCount:  packetStats.RemoteEgressPacketCount,
 		RemoteEgressByteCount:    packetStats.RemoteEgressByteCount,
+		RemoteEgressByteCountV6:  packetStats.RemoteEgressByteCountV6,
 		RemoteIngressPacketCount: packetStats.RemoteIngressPacketCount,
 		RemoteIngressByteCount:   packetStats.RemoteIngressByteCount,
+		RemoteIngressByteCountV6: packetStats.RemoteIngressByteCountV6,
 		LocalEgressPacketCount:   packetStats.LocalEgressPacketCount,
 		LocalEgressByteCount:     packetStats.LocalEgressByteCount,
 		LocalIngressPacketCount:  packetStats.LocalIngressPacketCount,
