@@ -110,9 +110,9 @@ require (
 
 retract [v0.0.1, v1.0.0]
 
-replace github.com/urnetwork/connect => github.com/full-bars/connect v0.0.0-20261209034335-391c04a3d81e
+replace github.com/urnetwork/connect => github.com/full-bars/connect v0.0.0-20261209071733-894168e2137e
 
-replace github.com/pion/sctp => github.com/full-bars/connect/sctp v0.0.0-20261209034335-391c04a3d81e
+replace github.com/pion/sctp => github.com/full-bars/connect/sctp v0.0.0-20261209071733-894168e2137e
 
 replace github.com/urnetwork/glog => ../glog
 
