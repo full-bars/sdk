@@ -125,6 +125,9 @@ replace gvisor.dev/gvisor => ../gvisor
 // binding builds it. The proxy package also holds the hosted WireGuard server,
 // so its userwireguard requirement comes along; the linker drops that code
 // from the binding, since nothing reaches it.
+// proxy requires github.com/urnetwork/quic-go v0.0.0 (a placeholder). Resolve it to the pinned commit.
+replace github.com/urnetwork/quic-go => github.com/urnetwork/quic-go v0.0.0-20261123174147-dea870c3e5e6
+
 replace github.com/urnetwork/proxy => ../proxy
 
 replace github.com/urnetwork/userwireguard => ../userwireguard
