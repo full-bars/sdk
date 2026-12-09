@@ -614,4 +614,3 @@ func TestExtenderStateWhenServerNilDoesNotPanic(t *testing.T) {
 		t.Fatal("expected Listening=false when server is nil")
 	}
 }
-

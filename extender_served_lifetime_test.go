@@ -267,4 +267,3 @@ func TestExtenderServeTrackerSnapshotRetriesLifetimeLoad(t *testing.T) {
 		t.Fatalf("expected lifetime=42 after load succeeds, got %d", lifetime)
 	}
 }
-
