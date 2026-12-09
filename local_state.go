@@ -59,6 +59,18 @@ type LocalState struct {
 	// Tests hold a non-mutating preparation before final API publication.
 	// Installed before constructors start; invoked without either auth lock.
 	testingAfterDeviceAuthPrepare func(*deviceAuthPublicationGate)
+	// Told the account's always use extenders setting, as saved now, each time
+	// a write in this process may have changed it -- its setter, a sign-out --
+	// with no lock held (device_local_extender_always.go). The space's strategy
+	// and a device running in this process follow it. Never nil once built.
+	alwaysUseExtendersListeners *connect.CallbackList[func(bool)]
+	// Told of each change of the appearance made in this process
+	// (local_state_appearance.go), with no lock held. Never nil once built.
+	appearanceListeners *connect.CallbackList[AppearanceChangeListener]
+	// Told of each change of the advanced provider settings or their summary
+	// made in this process, and of a sign-out (advanced_provider_settings.go),
+	// with no lock held. Never nil once built.
+	advancedProviderSettingsListeners *connect.CallbackList[AdvancedProviderSettingsChangeListener]
 	// Test-only storage barriers, installed before concurrent work. They run
 	// under authStateLock; production never installs callbacks here.
 	testingAfterAuthSnapshotRead  func()
@@ -230,6 +242,10 @@ func newLocalState(ctx context.Context, localStorageHome string) *LocalState {
 		cancel:                  cancel,
 		localStorageDir:         localStorageDir,
 		providerPriorsRetention: providerPriorsStaleAfter,
+
+		alwaysUseExtendersListeners:       connect.NewCallbackList[func(bool)](),
+		appearanceListeners:               connect.NewCallbackList[AppearanceChangeListener](),
+		advancedProviderSettingsListeners: connect.NewCallbackList[AdvancedProviderSettingsChangeListener](),
 	}
 	// Best-effort eager migration. Reads remain compatible with legacy state if
 	// the first write cannot complete (for example, a temporarily read-only
@@ -1642,7 +1658,10 @@ func (self *LocalState) GetProvideControlMode() ProvideControlMode {
 }
 
 // Dropped while the space is signed out, as SetProvideNetworkMode. An invalid
-// profile is still refused with its error.
+// profile is still refused with its error. nil removes the saved profile, so
+// the default profile reads back (GetPerformanceProfile). The record carries
+// the post-quantum default version (performanceProfileRecord), so the choice
+// saved here is kept.
 func (self *LocalState) SetPerformanceProfile(profile *PerformanceProfile) error {
 	path := filepath.Join(self.localStorageDir, ".performance_profile")
 	if profile == nil {
@@ -1656,7 +1675,7 @@ func (self *LocalState) SetPerformanceProfile(profile *PerformanceProfile) error
 		if err := validatePerformanceProfile(profile); err != nil {
 			return localStorageStageError("invalid performance-profile", err)
 		}
-		profileBytes, err := json.Marshal(profile)
+		profileBytes, err := encodePerformanceProfileRecord(profile)
 		if err != nil {
 			return err
 		}
@@ -1675,15 +1694,18 @@ func (self *LocalState) SetPerformanceProfile(profile *PerformanceProfile) error
 	}
 }
 
+// The saved profile, an older sdk's with the post-quantum default applied
+// (decodePerformanceProfileRecord). With no saved profile, a new install or
+// after sign-out, or an unreadable one, the default profile
+// (DefaultPerformanceProfile). Never nil.
 func (self *LocalState) GetPerformanceProfile() *PerformanceProfile {
 	path := filepath.Join(self.localStorageDir, ".performance_profile")
 	if performanceProfileBytes, err := os.ReadFile(path); err == nil {
-		var performanceProfile PerformanceProfile
-		if err := json.Unmarshal(performanceProfileBytes, &performanceProfile); err == nil {
-			return normalizeSavedPerformanceProfile(&performanceProfile)
+		if performanceProfile, err := decodePerformanceProfileRecord(performanceProfileBytes); err == nil {
+			return performanceProfile
 		}
 	}
-	return nil
+	return DefaultPerformanceProfile()
 }
 
 // SetRoutingTier persists the RoutingTier dial (see routing_tier.go), the
@@ -1740,9 +1762,21 @@ func (self *LocalState) GetAllowForeground() bool {
 // persisted routing memory along with everything else per-space -- no
 // separate deletion needed here.
 func (self *LocalState) Logout() error {
-	self.authStateLock.Lock()
-	defer self.authStateLock.Unlock()
-	return self.logoutWithLock()
+	err := func() error {
+		self.authStateLock.Lock()
+		defer self.authStateLock.Unlock()
+		return self.logoutWithLock()
+	}()
+	// the account's settings went with the account
+	self.accountSettingsRemoved()
+	return err
+}
+
+// Tells this process's listeners of the account's settings that a sign-out
+// removed them. Called with no lock held, after the removal.
+func (self *LocalState) accountSettingsRemoved() {
+	self.alwaysUseExtendersStored()
+	self.advancedProviderSettingsChanged()
 }
 
 // Preserves explicit logout's deliberately destructive whole-store semantics,
@@ -1778,9 +1812,14 @@ const extenderMeasurementKeyFileName = "extender-measurement-key.pem"
 // hosts and the private extender live in the space's values, which a sign-out
 // never touches. The accepted seed bundles and their sequence floors
 // (.extender_seeds, extender_seed_store.go) are extender state too.
+//
+// Also the app's appearance (.appearance, local_state_appearance.go): a
+// device-level display preference that identifies nobody, which the sign-in
+// screens draw with.
 func keptAcrossSignOut(name string) bool {
 	switch name {
-	case extenderStoreFileName,
+	case appearanceFileName,
+		extenderStoreFileName,
 		extenderSeedStoreFileName,
 		extenderGossipModeFileName,
 		extenderKeyFileName,

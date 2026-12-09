@@ -34,6 +34,65 @@ type ProviderStatusListener interface {
 	ProviderStatusChanged()
 }
 
+// What the demand area under the provider plots shows (ProviderDemandView).
+const (
+	// before the first poll that succeeded, while none has failed: the
+	// loading line in place of the bars
+	ProviderDemandAreaLoading = "loading"
+	// provider_status_unavailable in place of the bars: no poll has succeeded
+	// and the last one failed (a server before the route, say), the poll has
+	// no status for this device, or its status has no histogram
+	ProviderDemandAreaUnavailable = "unavailable"
+	// every minute is 0: the baseline and the axis, with
+	// provider_status_histogram_empty
+	ProviderDemandAreaEmpty = "empty"
+	// the 60 bars and their total
+	ProviderDemandAreaBars = "bars"
+)
+
+// What the provider statistics show under the provider plots, one rule for
+// every app. The area shows whenever the provider plots do, under their
+// "provider enabled" gate (owner, 2026-10-04), so the layout does not jump:
+// it says loading or unavailable until there are bars to draw, and a poll
+// with no status for this device is unavailable, never hidden.
+type ProviderDemandView struct {
+	// one of the ProviderDemandArea values
+	Area string
+	// the "Why?" disclosure with the ranking numbers follows the area, and
+	// the line under the provide mode row may use the server's reason: there
+	// is a status for this device
+	ShowsWhy bool
+	// the unavailable area offers a retry (Refresh), since asking again can
+	// change the answer. Not for a device that is not one of the network's
+	// provider clients, which stays so for minutes whatever the app asks.
+	OffersRetry bool
+}
+
+// The demand view of a controller's readings, or of an app's own read of GET
+// /network/provider-status applied as the controller applies a poll: whether a
+// poll has succeeded, whether the last one failed, and this device's status
+// from the newest that succeeded (nil for none).
+func ProviderDemandViewFor(loaded bool, fetchFailed bool, status *ProviderStatus) *ProviderDemandView {
+	switch {
+	case !loaded && !fetchFailed:
+		return &ProviderDemandView{Area: ProviderDemandAreaLoading}
+	case !loaded:
+		return &ProviderDemandView{Area: ProviderDemandAreaUnavailable, OffersRetry: true}
+	case status == nil:
+		return &ProviderDemandView{Area: ProviderDemandAreaUnavailable}
+	case status.Appearances == nil:
+		return &ProviderDemandView{Area: ProviderDemandAreaUnavailable, ShowsWhy: true, OffersRetry: true}
+	}
+	if status.Appearances.AppearancesPerMinute != nil {
+		for _, count := range status.Appearances.AppearancesPerMinute.getAll() {
+			if 0 < count {
+				return &ProviderDemandView{Area: ProviderDemandAreaBars, ShowsWhy: true}
+			}
+		}
+	}
+	return &ProviderDemandView{Area: ProviderDemandAreaEmpty, ShowsWhy: true}
+}
+
 // Reads GET /network/provider-status about once a minute while started and
 // publishes this device's provider status: how often the server's provider
 // search offered the device per minute over the last hour (60 buckets, oldest
@@ -76,6 +135,8 @@ type ProviderStatusViewController struct {
 	statuses  *ProviderStatusList
 	status    *ProviderStatus
 	truncated bool
+	// the network's data in the newest settled SN25 epoch, nil for none
+	networkProvided *ProviderStatusNetworkProvided
 	// the last failed poll's error, "" once a poll succeeds
 	lastFetchError string
 
@@ -249,6 +310,11 @@ func (self *ProviderStatusViewController) fetchDone(generation int, result *GetP
 			self.lastFetchError = ""
 			self.loaded = true
 			self.truncated = result.Truncated
+			self.networkProvided = nil
+			if result.Provided != nil {
+				networkProvided := *result.Provided
+				self.networkProvided = &networkProvided
+			}
 			self.statuses = NewProviderStatusList()
 			self.status = nil
 			if result.Providers != nil {
@@ -312,6 +378,14 @@ func (self *ProviderStatusViewController) GetLastFetchError() string {
 	return self.lastFetchError
 }
 
+// What the demand area shows, from this controller's state
+// (ProviderDemandViewFor). Never nil.
+func (self *ProviderStatusViewController) GetDemandView() *ProviderDemandView {
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	return ProviderDemandViewFor(self.loaded, self.lastFetchError != "", self.status)
+}
+
 // This device's status, nil when the device is not one of the network's
 // provider clients (or nothing has loaded yet).
 func (self *ProviderStatusViewController) GetProviderStatus() *ProviderStatus {
@@ -325,6 +399,41 @@ func (self *ProviderStatusViewController) GetProviderStatuses() *ProviderStatusL
 	self.stateLock.Lock()
 	defer self.stateLock.Unlock()
 	return self.statuses
+}
+
+// The network's data in the newest settled SN25 epoch, over all its devices,
+// nil while the server has read no settled epoch. Each device's own share is
+// its status's Provided.
+func (self *ProviderStatusViewController) GetNetworkProvided() *ProviderStatusNetworkProvided {
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	if self.networkProvided == nil {
+		return nil
+	}
+	networkProvided := *self.networkProvided
+	return &networkProvided
+}
+
+// The unpaid data provided: the network's data in the newest settled SN25
+// epoch that SN25 did not pay, because the device had no payout wallet. Data,
+// not money owed. 0 without a settled epoch (GetProvidedEpoch 0).
+func (self *ProviderStatusViewController) GetUnpaidByteCount() ByteCount {
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	if self.networkProvided == nil {
+		return 0
+	}
+	return self.networkProvided.UnpaidByteCount
+}
+
+// The epoch GetNetworkProvided and GetUnpaidByteCount are for, 0 for none.
+func (self *ProviderStatusViewController) GetProvidedEpoch() int64 {
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	if self.networkProvided == nil {
+		return 0
+	}
+	return self.networkProvided.Epoch
 }
 
 // True when the network has more provider clients than one answer covers.

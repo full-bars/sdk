@@ -108,6 +108,7 @@ export interface ProxyExit {
   state: string;
   state_reason?: string;
   replace_mode: string;
+  exit_class?: string;
 }
 
 export interface WgConfig {
@@ -117,6 +118,9 @@ export interface WgConfig {
   proxy_public_key: string;
   client_ipv4: string;
   config: string;
+  preshared_key?: string;
+  has_preshared_key?: boolean;
+  previous_expire_time?: string | null;
 }
 
 export interface ApiError {
@@ -244,6 +248,28 @@ export interface ClientInfo {
   app_version: string;
   sdk_version?: string;
   distribution?: string;
+}
+
+export interface ReferralSnapshot {
+  load_state: string;
+  referral_code: string;
+  total_referrals: number;
+  paid_referrals: number;
+  earned_gib_per_day: number;
+  max_referrals: number;
+  bonus_gib_per_day: number;
+  referred_bonus_gib_per_day: number;
+  capped: boolean;
+  has_referral_network: boolean;
+  referral_network_state: string;
+  referral_network_name: string;
+  referral_network_updating: boolean;
+}
+
+export interface ReferralCodeEntrySnapshot {
+  code: string;
+  verdict: string;
+  create_code: string;
 }
 
 export interface GetPointsLeaderboardArgs {
@@ -396,6 +422,18 @@ export interface NetworkCreateArgs {
   result_errors?: boolean;
   time_zone?: string;
   locales?: string[] | null;
+  acquisition?: NetworkAcquisition | null;
+}
+
+export interface NetworkAcquisition {
+  channel?: string;
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  utm_content?: string;
+  utm_term?: string;
+  referrer_host?: string;
+  landing_path?: string;
 }
 
 export interface NetworkCreateResult {
@@ -511,6 +549,7 @@ export interface StripePricesResult {
   yearly_usd: number;
   monthly_usd: number;
   publishable_key: string;
+  yearly_trial_days: number;
   onboarding_coupon_id?: string;
   offer_eligible: boolean;
   error?: OnboardingError | null;
@@ -574,6 +613,7 @@ export interface StringList {
 
 export interface AuthLoginResult {
   user_name?: string;
+  network_name?: string;
   user_auth?: string;
   auth_allowed?: string[] | null;
   error?: AuthLoginResultError | null;
@@ -641,6 +681,8 @@ export interface AuthNetworkClientError {
   client_limit_exceeded: boolean;
   upgrade_required?: boolean;
   no_unique_supply?: boolean;
+  no_residential_supply?: boolean;
+  wg_preshared_key_unavailable?: boolean;
   code?: string;
   message: string;
   client_limit_prompt?: string;
@@ -668,8 +710,11 @@ export interface ProxyConfig {
   http_require_auth: boolean;
   https_require_auth: boolean;
   enable_wg: boolean;
+  wg_preshared_key?: boolean;
   unique_exit?: boolean;
   unique_exit_replace?: string;
+  exit_class?: string;
+  exit_location_ids?: string[] | null;
   initial_device_state: ProxyDeviceState | null;
 }
 
@@ -678,6 +723,7 @@ export interface FindLocationsArgs {
   max_distance_fraction?: number;
   enable_max_distance_fraction?: boolean;
   rank_mode?: string;
+  require_modern_provider?: boolean;
 }
 
 export interface FindLocationsResult {
@@ -761,6 +807,7 @@ export interface ConnectLocation {
   strong_privacy: boolean;
   network_peer?: boolean;
   extender_ip?: string;
+  exclude_location_ids?: string[] | null;
 }
 
 export interface ProxyDeviceState {
@@ -774,6 +821,17 @@ export interface PerformanceProfile {
   window_size: WindowSizeSettings | null;
   allow_direct: boolean;
   post_quantum_encryption: boolean;
+  auto_window_size_limit?: number;
+  residential_only?: boolean;
+  carrier_id?: string;
+  fixed_ip_backup?: FixedIpBackupSpec | null;
+  unique_ip?: boolean;
+}
+
+export interface FixedIpBackupSpec {
+  client_id?: string;
+  location_id?: string;
+  location_group_id?: string;
 }
 
 export interface WindowSizeSettings {

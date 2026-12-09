@@ -945,8 +945,23 @@ func parseUuid(src string) (dst [16]byte, err error) {
 	return dst, err
 }
 
+// The canonical text form, lowercase hex in 8-4-4-4-12 groups, as
+// fmt's %x-%x-%x-%x-%x of the five byte ranges writes it. Encoded in place,
+// it allocates only the string: the contract stats tracker encodes ids for
+// every contract on every stats epoch, where fmt allocated each boxed slice,
+// its buffer and the string.
 func encodeUuid(src [16]byte) string {
-	return fmt.Sprintf("%x-%x-%x-%x-%x", src[0:4], src[4:6], src[6:8], src[8:10], src[10:16])
+	var dst [36]byte
+	hex.Encode(dst[0:8], src[0:4])
+	dst[8] = '-'
+	hex.Encode(dst[9:13], src[4:6])
+	dst[13] = '-'
+	hex.Encode(dst[14:18], src[6:8])
+	dst[18] = '-'
+	hex.Encode(dst[19:23], src[8:10])
+	dst[23] = '-'
+	hex.Encode(dst[24:36], src[10:16])
+	return string(dst[:])
 }
 
 type TransferPath struct {
@@ -1081,6 +1096,15 @@ type ConnectLocation struct {
 	// is no pin; a location without a client id never carries one. Set it only
 	// against a device that reports GetSupportsExtenderPin.
 	ExtenderIp string `json:"extender_ip,omitempty"`
+
+	// ExcludeLocationIds are the places this connection's picks avoid: the
+	// user's excluded exit locations as they stood when the connection was
+	// made (ConnectViewController.Connect sets them, LocalState holds the
+	// list). A provider located in one of them is not used, unless the pick
+	// is that place itself or lies inside it, since an explicit pick wins
+	// (exit_location_exclusion.go). nil or empty excludes nothing; a device
+	// older than the field drops it and uses every provider.
+	ExcludeLocationIds *IdList `json:"exclude_location_ids,omitempty"`
 }
 
 func (self *ConnectLocation) IsGroup() bool {
@@ -1229,17 +1253,20 @@ type ProvideSecretKey struct {
 type WindowType = string
 
 const (
-	// no fixed window type. A nil performance profile and window type auto
-	// mean the same thing: traffic balances across the window types and the
-	// window size settings are ignored.
+	// no fixed window type: traffic balances across the window types and the
+	// window size settings are ignored, but for Fixed IP, a window of exactly
+	// one exit (IsFixedIpPerformanceProfile). The default profile's window
+	// type (DefaultPerformanceProfile).
 	WindowTypeAuto    string = "auto"
 	WindowTypeQuality string = "quality"
 	WindowTypeSpeed   string = "speed"
 )
 
-// a nil profile, or a profile with window type auto (or unset), uses the
-// default "auto" mode. The orthogonal settings (`AllowDirect`,
-// `PostQuantumEncryption`) apply in every mode.
+// a profile with window type auto (or unset) uses the default "auto" mode.
+// The orthogonal settings (`AllowDirect`, `PostQuantumEncryption`) apply in
+// every mode. On an app device no profile means the default profile
+// (DefaultPerformanceProfile); a hosted device keeps no profile, which runs
+// auto without post-quantum encryption.
 type PerformanceProfile struct {
 	WindowType WindowType          `json:"window_type"`
 	WindowSize *WindowSizeSettings `json:"window_size"`
@@ -1247,9 +1274,67 @@ type PerformanceProfile struct {
 	AllowDirect bool `json:"allow_direct"`
 	// enable the post-quantum e2e sessions to providers. Required when set:
 	// a provider that cannot seal the session is skipped, never used in
-	// plaintext at this layer. Unset, the shipping default, no session is
-	// opened to the provider.
+	// plaintext at this layer, and discovery and the location list hold only
+	// providers that negotiate it. On by default (DefaultPerformanceProfile);
+	// unset, no session is opened to the provider. A hosted device always
+	// runs it unset (DeviceLocal.hostedSafePerformanceProfile).
 	PostQuantumEncryption bool `json:"post_quantum_encryption"`
+
+	// The user's advanced provider settings (advanced_provider_settings.go),
+	// as LocalState.BuildPerformanceProfile puts them on the profile it builds.
+	// Each zero value is the behavior before the settings existed.
+
+	// Auto only: the most providers its windows keep, the user's chosen most
+	// (LocalState.SetMaxProviders). The device applies the smaller of it and
+	// its carrier capacity (publicH3WindowSizeLimitWithLock) as the window
+	// size limit. 0 keeps Auto's own sizes. Web and Streaming carry their
+	// counts in WindowSize and ignore it.
+	AutoWindowSizeLimit int `json:"auto_window_size_limit,omitempty"`
+	// Every exit must be a home internet connection: discovery asks
+	// find-providers2 for exit class "residential" (UR Pro). There is no
+	// fallback to other exits (server HOSTED-PROXY-RESIDENTIAL-LOCK.md §3.5).
+	ResidentialOnly bool `json:"residential_only,omitempty"`
+	// One mobile carrier's id, as the carrier list gives it: discovery asks
+	// find-providers2 for exits on that carrier. "" is any carrier.
+	CarrierId string `json:"carrier_id,omitempty"`
+	// Fixed IP only: the exit or place the window falls back to while its
+	// fixed exit is offline. nil is none. Unique IP has no backup: the device
+	// keeps its unique exit (device_local_unique_exit.go).
+	FixedIpBackup *FixedIpBackupSpec `json:"fixed_ip_backup,omitempty"`
+	// The device exits through a unique exit: one provider whose exit IP no
+	// other device of the network holds (POST /network/client-exit, UR Pro),
+	// for a destination that is a place. ResidentialOnly is its exit class;
+	// the carrier does not apply (device_local_unique_exit.go).
+	UniqueIp bool `json:"unique_ip,omitempty"`
+}
+
+// Fixed IP's backup as a profile carries it to the device: one of its ids, in
+// the uuid string form, so the profile crosses the device rpc as it is.
+type FixedIpBackupSpec struct {
+	// an exit: one member's device
+	ClientId string `json:"client_id,omitempty"`
+	// a country, region or city
+	LocationId string `json:"location_id,omitempty"`
+	// a collection
+	LocationGroupId string `json:"location_group_id,omitempty"`
+}
+
+// Post-quantum encryption in the default profile (DefaultPerformanceProfile):
+// on (owner, 2026-11-24). A constant, so an app's connect options can start
+// from it before the device or the saved profile answers without calling
+// into the sdk (gomobile binds it as a compile-time constant).
+const DefaultPostQuantumEncryption bool = true
+
+// The profile of a device the user has not configured: auto, with
+// post-quantum encryption on. A new install starts with it, a profile saved
+// before the default changed loads with post-quantum on, once
+// (performanceProfileRecord), and on an app device setting no profile
+// restores it. A new instance on every call.
+func DefaultPerformanceProfile() *PerformanceProfile {
+	return &PerformanceProfile{
+		WindowType:            WindowTypeAuto,
+		PostQuantumEncryption: DefaultPostQuantumEncryption,
+	}
 }
 
 type WindowSizeSettings struct {

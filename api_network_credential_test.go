@@ -120,6 +120,9 @@ func apiCredentialCases() []apiCredentialCase {
 				api.AuthVerifySend(&AuthVerifySendArgs{}, cb)
 			})
 		}},
+		{"GetSignInMethods", "GET /auth/sign-in-methods", "/auth/sign-in-methods", sendsCurrent, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*SignInMethodsResult]) { api.GetSignInMethods(cb) })
+		}},
 		{"NetworkCheck", "POST /auth/network-check", "/auth/network-check", sendsCurrent, func(ctx context.Context, api *Api) error {
 			return awaitApiCall(func(cb connect.ApiCallback[*NetworkCheckResult]) { api.NetworkCheck(&NetworkCheckArgs{}, cb) })
 		}},
@@ -139,6 +142,13 @@ func apiCredentialCases() []apiCredentialCase {
 		{"FindProviderLocations", "POST /network/find-provider-locations", "/network/find-provider-locations", sendsCurrent, func(ctx context.Context, api *Api) error {
 			return awaitApiCall(func(cb connect.ApiCallback[*FindLocationsResult]) {
 				api.FindProviderLocations(&FindLocationsArgs{}, cb)
+			})
+		}},
+		// public on the server (route_authz.go: an aggregate of carriers with at
+		// least five providers in a location), as the provider location routes
+		{"FindProviderCarriers", "POST /network/find-provider-carriers", "/network/find-provider-carriers", sendsCurrent, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*FindProviderCarriersResult]) {
+				api.FindProviderCarriers(&FindProviderCarriersArgs{}, cb)
 			})
 		}},
 		{"FindProviders2", "POST /network/find-providers2", "/network/find-providers2", sendsCurrent, func(ctx context.Context, api *Api) error {
@@ -205,6 +215,9 @@ func apiCredentialCases() []apiCredentialCase {
 			return awaitApiCall(func(cb connect.ApiCallback[*WalletValidateAddressResult]) {
 				api.WalletValidateAddress(&WalletValidateAddressArgs{}, cb)
 			})
+		}},
+		{"SubscriptionDetails", "GET /subscription/details", "/subscription/details", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*SubscriptionDetailsResult]) { api.SubscriptionDetails(cb) })
 		}},
 		{"SubscriptionBalance", "GET /subscription/balance", "/subscription/balance", sendsCurrent, func(ctx context.Context, api *Api) error {
 			return awaitApiCall(func(cb connect.ApiCallback[*SubscriptionBalanceResult]) { api.SubscriptionBalance(cb) })
@@ -352,6 +365,11 @@ func apiCredentialCases() []apiCredentialCase {
 				api.ClientEventsSend(&ClientEventsSendArgs{}, cb)
 			})
 		}},
+		// a crash or hang report the user chose to send
+		// (crash_report_view_controller.go): a Client route on the server
+		{"sendCrashReport", "POST /client/crash-reports", "/client/crash-reports", sendsCurrent, func(ctx context.Context, api *Api) error {
+			return api.sendCrashReport(ctx, []byte("{}"))
+		}},
 		{"AccountEpochs", "GET /account/epochs", "/account/epochs", sendsCurrent, func(ctx context.Context, api *Api) error {
 			return awaitApiCall(func(cb connect.ApiCallback[*AccountEpochsResult]) { api.AccountEpochs(cb) })
 		}},
@@ -409,6 +427,16 @@ func apiCredentialCases() []apiCredentialCase {
 		}},
 		{"RotateProxyExitSync", "POST /network/proxy/rotate-exit", "/network/proxy/rotate-exit", sendsNetwork, func(ctx context.Context, api *Api) error {
 			_, err := api.RotateProxyExitSync(&RotateProxyExitArgs{})
+			return err
+		}},
+		// so does giving a WireGuard proxy a new config
+		{"CreateProxyWgConfig", "POST /network/proxy/wg-config", "/network/proxy/wg-config", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*CreateProxyWgConfigResult]) {
+				api.CreateProxyWgConfig(&CreateProxyWgConfigArgs{}, cb)
+			})
+		}},
+		{"CreateProxyWgConfigSync", "POST /network/proxy/wg-config", "/network/proxy/wg-config", sendsNetwork, func(ctx context.Context, api *Api) error {
+			_, err := api.CreateProxyWgConfigSync(&CreateProxyWgConfigArgs{})
 			return err
 		}},
 
@@ -504,6 +532,47 @@ func apiCredentialCases() []apiCredentialCase {
 		}},
 		{"RemoveAuth", "POST /auth/remove-auth", "/auth/remove-auth", sendsNetwork, func(ctx context.Context, api *Api) error {
 			return awaitApiCall(func(cb connect.ApiCallback[*RemoveAuthResult]) { api.RemoveAuth(&RemoveAuthArgs{}, cb) })
+		}},
+		// the account email change (api_email_change.go): network credential only
+		{"AuthEmailChange", "POST /auth/email-change", "/auth/email-change", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*AuthEmailChangeResult]) {
+				api.AuthEmailChange(&AuthEmailChangeArgs{NewEmail: "new@example.com"}, cb)
+			})
+		}},
+		{"AuthEmailChangeSyncWithContext", "POST /auth/email-change", "/auth/email-change", sendsNetwork, func(ctx context.Context, api *Api) error {
+			_, err := api.AuthEmailChangeSyncWithContext(ctx, &AuthEmailChangeArgs{NewEmail: "new@example.com"})
+			return err
+		}},
+		{"AuthEmailChangeStatus", "GET /auth/email-change", "/auth/email-change", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*AuthEmailChangeStatusResult]) { api.AuthEmailChangeStatus(cb) })
+		}},
+		{"AuthEmailChangeConfirm", "POST /auth/email-change/confirm", "/auth/email-change/confirm", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*AuthEmailChangeConfirmResult]) {
+				api.AuthEmailChangeConfirm(&AuthEmailChangeConfirmArgs{CurrentCode: "123456"}, cb)
+			})
+		}},
+		{"AuthEmailChangeConfirmSyncWithContext", "POST /auth/email-change/confirm", "/auth/email-change/confirm", sendsNetwork, func(ctx context.Context, api *Api) error {
+			_, err := api.AuthEmailChangeConfirmSyncWithContext(ctx, &AuthEmailChangeConfirmArgs{NewCode: "123456"})
+			return err
+		}},
+		{"AuthEmailChangeCancel", "POST /auth/email-change/cancel", "/auth/email-change/cancel", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*AuthEmailChangeCancelResult]) { api.AuthEmailChangeCancel(cb) })
+		}},
+		// the payout wallet disconnect (api_sn_wallet_disconnect.go): network
+		// credential only
+		{"SnWalletDisconnectCode", "POST /sn/wallet/disconnect-code", "/sn/wallet/disconnect-code", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*SnWalletDisconnectCodeResult]) { api.SnWalletDisconnectCode(cb) })
+		}},
+		{"SnWalletDisconnectCodeSyncWithContext", "POST /sn/wallet/disconnect-code", "/sn/wallet/disconnect-code", sendsNetwork, func(ctx context.Context, api *Api) error {
+			_, err := api.SnWalletDisconnectCodeSyncWithContext(ctx)
+			return err
+		}},
+		{"SnWalletDisconnect", "POST /sn/wallet/disconnect", "/sn/wallet/disconnect", sendsNetwork, func(ctx context.Context, api *Api) error {
+			return awaitApiCall(func(cb connect.ApiCallback[*SnWalletDisconnectResult]) { api.SnWalletDisconnect("123456", cb) })
+		}},
+		{"SnWalletDisconnectSyncWithContext", "POST /sn/wallet/disconnect", "/sn/wallet/disconnect", sendsNetwork, func(ctx context.Context, api *Api) error {
+			_, err := api.SnWalletDisconnectSyncWithContext(ctx, "123456")
+			return err
 		}},
 		{"GenerateSeedphrase", "POST /auth/generate-seedphrase", "/auth/generate-seedphrase", sendsNetwork, func(ctx context.Context, api *Api) error {
 			return awaitApiCall(func(cb connect.ApiCallback[*GenerateSeedphraseResult]) {

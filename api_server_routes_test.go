@@ -141,6 +141,18 @@ var sdkApiUrlsPlannedOnServer = map[string]bool{
 	"/sn/fleet/device/signature":  true,
 	"/sn/fleet/hotkey-signatures": true,
 	"/sn/fleet/top-up":            true,
+	// the payout wallet disconnect, the account email change and the
+	// Microsoft sign-in start, on server branches until they deploy
+	"/sn/wallet/disconnect-code": true,
+	"/sn/wallet/disconnect":      true,
+	"/auth/email-change":         true,
+	"/auth/email-change/confirm": true,
+	"/auth/email-change/cancel":  true,
+	"/auth/microsoft/start":      true,
+	// the sign-in methods and Sign in with X, on server branches until they
+	// deploy (2026-12-06)
+	"/auth/sign-in-methods": true,
+	"/auth/x/start":         true,
 }
 
 // splitPlannedSdkApiUrls separates the unrouted urls that are planned on the

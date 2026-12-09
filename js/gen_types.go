@@ -79,6 +79,8 @@ func generateTypes() ([]byte, error) {
 		sdk.RevokeNetworkSessionArgs{},
 		sdk.RevokeOtherNetworkSessionsArgs{},
 		sdk.ClientInfo{},
+		sdk.ReferralSnapshot{},
+		sdk.ReferralCodeEntrySnapshot{},
 
 		sdk.GetPointsLeaderboardArgs{},
 		sdk.PointsLeaderboardRow{},
@@ -101,6 +103,7 @@ func generateTypes() ([]byte, error) {
 		sdk.NetworkCheckArgs{},
 		sdk.NetworkCheckResult{},
 		sdk.NetworkCreateArgs{},
+		sdk.NetworkAcquisition{},
 		sdk.NetworkCreateResult{},
 		// onboarding program
 		sdk.PriceTier{},
@@ -150,6 +153,7 @@ func generateTypes() ([]byte, error) {
 		sdk.ConnectLocation{},
 		sdk.ProxyDeviceState{},
 		sdk.PerformanceProfile{},
+		sdk.FixedIpBackupSpec{},
 		sdk.WindowSizeSettings{},
 		sdk.RemoveNetworkClientArgs{},
 		sdk.RemoveNetworkClientResult{},
@@ -313,7 +317,7 @@ func goTypeToTypeScript(t reflect.Type) string {
 			return "ClientSessionAction[]"
 		case "sdk.ClientSessionGroupList":
 			return "ClientSessionGroup[]"
-		case "sdk.StringList":
+		case "sdk.StringList", "sdk.IdList":
 			return "string[]"
 		case "sdk.LocationResultList":
 			return "LocationResult[]"

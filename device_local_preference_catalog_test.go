@@ -50,6 +50,7 @@ func testingCatalogPreferences() []testingCatalogPreference {
 		{name: "routing-tier", set: func(d *DeviceLocal) { d.SetRoutingTier(RoutingTierLight) }, get: func(d *DeviceLocal) any { d.stateLock.Lock(); defer d.stateLock.Unlock(); return d.routingTier }},
 		{name: "vpn-interface-while-offline", set: func(d *DeviceLocal) { d.SetVpnInterfaceWhileOffline(true) }, get: func(d *DeviceLocal) any { return d.GetVpnInterfaceWhileOffline() }},
 		{name: "allow-foreground", set: func(d *DeviceLocal) { d.SetAllowForeground(true) }, get: func(d *DeviceLocal) any { return d.GetAllowForeground() }},
+		{name: alwaysUseExtendersPreference, set: func(d *DeviceLocal) { d.SetAlwaysUseExtenders(true) }, get: func(d *DeviceLocal) any { return d.GetAlwaysUseExtenders() }},
 		{name: "can-show-rating-dialog", set: func(d *DeviceLocal) { d.SetCanShowRatingDialog(false) }, get: func(d *DeviceLocal) any { return d.GetCanShowRatingDialog() }},
 		{name: "can-prompt-intro-funnel", set: func(d *DeviceLocal) { d.SetCanPromptIntroFunnel(false) }, get: func(d *DeviceLocal) any { return d.GetCanPromptIntroFunnel() }},
 		{name: "can-refer", set: func(d *DeviceLocal) { d.SetCanRefer(true) }, get: func(d *DeviceLocal) any { return d.GetCanRefer() }},
@@ -125,7 +126,9 @@ func TestDeviceLocalPreferenceCatalogDefaultOffEqualSaveAndColdLoad(t *testing.T
 	_, fresh := testingPreferenceSpaceAt(t, directory)
 	restored := testingPreferenceDevice(t, fresh)
 	restored.SetUpgradeMuxSettings(connect.DefaultUpgradeMuxSettings())
-	if restored.GetBlockerEnabled() || restored.GetTransportSettings().Mode != TransportModeAuto || restored.GetPerformanceProfile() != nil {
+	// the constructor holds the default profile, not the saved one
+	if restored.GetBlockerEnabled() || restored.GetTransportSettings().Mode != TransportModeAuto ||
+		!performanceProfileValuesEqual(restored.GetPerformanceProfile(), DefaultPerformanceProfile()) {
 		t.Fatal("constructor implicitly restored catalog preferences")
 	}
 	loaded, err := restored.Load()
