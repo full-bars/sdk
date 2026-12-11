@@ -29,10 +29,10 @@ github.com/filecoin-project/go-clock v0.1.0 h1:SFbYIM75M8NnFm1yMHhN9Ahy3W5bEZV9g
 github.com/filecoin-project/go-clock v0.1.0/go.mod h1:4uB/O4PvOjlx1VCMdZ9MyDZXRm//gkj1ELEbxfI1AZs=
 github.com/flynn/noise v1.1.0 h1:KjPQoQCEFdZDiP03phOvGi11+SVVhBG2wOWAorLsstg=
 github.com/flynn/noise v1.1.0/go.mod h1:xbMo+0i6+IGbYdJhF31t2eR1BIU0CYc12+BNAKwUTag=
-github.com/full-bars/connect v0.0.0-20261209071733-894168e2137e h1:u0AHzUeYjQjzR/avXvD/SXoUg3fBhcHEiEYovq08BNM=
-github.com/full-bars/connect v0.0.0-20261209071733-894168e2137e/go.mod h1:SOQgUxGINiEJERAEIHCE4T04IfQzsthg5zFz6GMZjJM=
-github.com/full-bars/connect/sctp v0.0.0-20261209071733-894168e2137e h1:y4CLTOB9QU5T6hrfBQkDHQYkzptTOurHH1zEhT36yRY=
-github.com/full-bars/connect/sctp v0.0.0-20261209071733-894168e2137e/go.mod h1:MSzBgr5S6RCjNunlEx/aTnQmA4V6aMwXXYuXqYBtRgc=
+github.com/full-bars/connect v0.0.0-20261211212933-81e5cf8b596c h1:cauVkJPUcF6w6KKoL6NeDatrqq0nLRLhww9GIVu+cDA=
+github.com/full-bars/connect v0.0.0-20261211212933-81e5cf8b596c/go.mod h1:JCxS9IGHpC2ebz0V7cGK3fC6dHFysNDUcoqcv0Jcuv0=
+github.com/full-bars/connect/sctp v0.0.0-20261211212933-81e5cf8b596c h1:0uGeota/HgacwSB3SyMqWzuQdMrOBpJewLBsg9DTJxo=
+github.com/full-bars/connect/sctp v0.0.0-20261211212933-81e5cf8b596c/go.mod h1:MSzBgr5S6RCjNunlEx/aTnQmA4V6aMwXXYuXqYBtRgc=
 github.com/golang-jwt/jwt/v5 v5.4.0 h1:jJN4zDEjOuLrf58D7fEGYMrWDiGczMt+IavHmCc8lvM=
 github.com/golang-jwt/jwt/v5 v5.4.0/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/google/btree v1.1.3 h1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=
@@ -202,6 +202,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/theodorsm/covert-dtls v1.5.1 h1:qTp59YIwGpY4eDJbR237R1MAahWLZNryDNknFRGR0FU=
 github.com/theodorsm/covert-dtls v1.5.1/go.mod h1:MTb9IO4aqSxrcrh569UGO4PlC1Yel37M440z+gcm13E=
+github.com/urnetwork/gvisor v0.0.0-20261206164923-0e19706f06fb h1:bFCe4nNk68dNx18WlRQQ+QzT7zIbPoMSJYbXPg4/0d0=
+github.com/urnetwork/gvisor v0.0.0-20261206164923-0e19706f06fb/go.mod h1:kqMsvRGFMA/cjJMpP5Rrq4ZeVgfhRyoGVrTgCnegIM8=
 github.com/urnetwork/quic-go v0.0.0-20261123174147-dea870c3e5e6 h1:sy53TRDBpk3w9kHdm5CK345yA6uoRXqPnFOTBzGFuFc=
 github.com/urnetwork/quic-go v0.0.0-20261123174147-dea870c3e5e6/go.mod h1:uBiAdgJjNta/PZn4tGSbnNo4LHb8z5rVR0l+6f5ii1Q=
 github.com/wlynxg/anet v0.0.5 h1:J3VJGi1gvo0JwZ/P1/Yc/8p63SoW98B5dHkYDmpgvvU=

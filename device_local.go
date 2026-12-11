@@ -220,7 +220,7 @@ func newDeviceLocalPlatformTransportSettingsForProfile(
 // The platform transport settings of each window client the device's
 // generator builds: the device's carrier policy, its shared receive and H1
 // statistics, its decline of the platform's advisory moves, and the edge
-// placement of a device the platform hosts.
+// placement and ping spread of a device the platform hosts.
 func (self *DeviceLocal) windowPlatformTransportSettings() *connect.PlatformTransportSettings {
 	settings := newDeviceLocalPlatformTransportSettingsForProfile(
 		self.settings.MemoryTargetByteCount,
@@ -234,6 +234,14 @@ func (self *DeviceLocal) windowPlatformTransportSettings() *connect.PlatformTran
 	settings.Placement = self.settings.PlatformPlacement
 	settings.ReceiveStats = self.platformTransportReceiveStats
 	settings.H1ConnectionStats = &self.h1ConnectionStats
+	// a hosted device's host runs the window transports of many devices, and
+	// pings on the shared wall-clock boundaries leave it as one burst. Each
+	// transport pings at its own offset in the ping interval instead (connect
+	// PlatformTransportSettings.PingJitter); apps keep the aligned pings,
+	// which share a phone's radio wakeups.
+	if self.settings.HostedIncompatible {
+		settings.PingJitter = settings.PingTimeout
+	}
 	return settings
 }
 
@@ -1196,7 +1204,9 @@ type DeviceLocalSettings struct {
 	// servers and refuses any added later (newHostedClientStrategy), no rpc
 	// carries them, and its dns resolver settings, whose servers the host would
 	// query, are guarded like the setters above. It keeps the built-in DoH
-	// servers and the extenders a signed record verifies.
+	// servers and the extenders a signed record verifies. Its host runs many
+	// devices, so its window transports spread their pings over the ping
+	// interval (windowPlatformTransportSettings).
 	HostedIncompatible bool
 	// HostedSmtpAttempt, when set on a hosted device, is called when one of its
 	// multi clients first refuses a packet to SMTP's port 25 (connect
@@ -1407,6 +1417,11 @@ type DeviceLocal struct {
 	connectionGeneration int64
 
 	performanceProfile *PerformanceProfile
+	// The post quantum setting of performanceProfile, which the device's DoH
+	// lookups read at each lookup without the state lock: the mux's
+	// (DnsUpgradeSettings.PostQuantumRequired) and the sockets'. Set under
+	// stateLock with performanceProfile.
+	postQuantumEncryption atomic.Bool
 	// Fixed-ring primitive telemetry for memory-targeted mobile devices. Nil
 	// outside the mobile policy; its goroutine follows self.ctx.
 	memorySampler                 *mobileMemorySampler
@@ -2477,6 +2492,11 @@ func newDeviceLocalWithOverridesForPlatform(
 		providerIngressContractDetailsChangeListeners: connect.NewCallbackList[ContractDetailsChangeListener](),
 	}
 	deviceLocal.currentProvider.Store(provider)
+	// the default profile's post quantum setting until Load or a setter
+	// replaces it (applyPerformanceProfileWithLock), which the mux settings
+	// carry from here, as every later mux settings do
+	deviceLocal.postQuantumEncryption.Store(defaultPerformanceProfile != nil && defaultPerformanceProfile.PostQuantumEncryption)
+	deviceLocal.upgradeMuxSettings.Dns.PostQuantumRequired = deviceLocal.postQuantumEncryption.Load
 	deviceLocal.offline.Store(settings.DefaultOffline)
 	deviceLocal.vpnInterfaceWhileOffline.Store(settings.DefaultVpnInterfaceWhileOffline)
 	// always use extenders is the account's saved setting, else off, from
@@ -2789,6 +2809,10 @@ func newDeviceLocalWithOverridesForPlatform(
 	deviceLocal.logTransportPolicy(false, transportSettings, "built")
 	deviceLocal.logTransportPolicy(true, providerTransportSettings, "built")
 
+	// the space's policy follows this device from here, past every return
+	// of a failed construction, and before an rpc sync can apply a profile
+	deviceLocal.syncSpacePostQuantumEncryption()
+
 	// The rpc manager starts last. From then on a remote can call the device:
 	// on ios the app's DeviceRemote redials the listener until it answers, and
 	// its first sync sets the provide mode and the transport settings under
@@ -2987,9 +3011,10 @@ func (self *DeviceLocal) setUpgradeMuxSettingsWithSelection(
 	if settings != nil && settings.Dns != nil {
 		// the device's dns byte budget always rides the mux settings (the
 		// caller does not own memory sizing), as does the learned DoH server
-		// ordering
+		// ordering, and the device's post quantum setting
 		settings.Dns.MemoryTarget = self.dnsMemoryTarget
 		settings.Dns.ServerStatsSeed = self.dohServerScoresSeed
+		settings.Dns.PostQuantumRequired = self.postQuantumEncryption.Load
 	}
 	self.upgradeMuxSettings = settings
 	selectionChanged := self.dnsResolver.setSelection(presetId, personalId)
@@ -3260,8 +3285,8 @@ func applyDeviceLocalWindowClientSettings(settings *connect.MultiClientSettings,
 		// the host learns of a refused port 25 packet, with nothing of it
 		settings.NeverLocalSmtpAttempt = deviceLocalSettings.HostedSmtpAttempt
 	}
-	// an app's windows leave a stalled exit in seconds
-	// (app_window_exit_timers.go)
+	// an app's windows leave a stalled exit in seconds while the device's
+	// link delivers (app_window_exit_timers.go)
 	applyAppWindowAckTimeout(settings, deviceLocalSettings)
 	settings.WindowClientStats = deviceLocalSettings.WindowClientStats
 	settings.StrictWindowHandover = deviceLocalSettings.StrictWindowHandover
@@ -3393,6 +3418,8 @@ func (self *DeviceLocal) applyPerformanceProfileWithLock(performanceProfile *Per
 		if storedChanged {
 			behaviorChanged = !performanceProfilesEqual(self.performanceProfile, performanceProfile)
 			self.performanceProfile = performanceProfile
+			// the next DoH lookup holds to it
+			self.postQuantumEncryption.Store(performanceProfile != nil && performanceProfile.PostQuantumEncryption)
 			if behaviorChanged {
 				remoteUserNatClient = self.remoteUserNatClient
 			}
@@ -3438,8 +3465,22 @@ func (self *DeviceLocal) applyPerformanceProfileWithLock(performanceProfile *Per
 		if uniqueExitNotify != nil {
 			uniqueExitNotify()
 		}
+		// the space's dials and lookups follow the setting from their next
+		self.syncSpacePostQuantumEncryption()
 		self.performanceProfileChanged(performanceProfile)
 	}, nil
+}
+
+// Hands the device's post quantum setting to its space, whose key exchange
+// policy holds the platform dials and the control-name lookups to it
+// (NetworkSpace.setDevicePostQuantumEncryption). A hosted device, whose profile
+// is always without it, leaves the shared space to its default. Called with no
+// lock held.
+func (self *DeviceLocal) syncSpacePostQuantumEncryption() {
+	if self.settings.HostedIncompatible {
+		return
+	}
+	self.networkSpace.setDevicePostQuantumEncryption(self, self.postQuantumEncryption.Load())
 }
 
 // The device's own profile, which it always knows (see
@@ -3500,8 +3541,10 @@ func (self *DeviceLocal) GetProviderIdentities() *ProviderIdentityList {
 	if multi, ok := remoteUserNatClient.(*connect.RemoteUserNatMultiClient); ok {
 		for _, peerIdentity := range multi.PeerIdentities() {
 			providerIdentities.Add(&ProviderIdentity{
-				ClientId:  newId(peerIdentity.PeerId),
-				PublicKey: bytes.Clone(peerIdentity.PublicKey),
+				ClientId:            newId(peerIdentity.PeerId),
+				PublicKey:           bytes.Clone(peerIdentity.PublicKey),
+				PostQuantumVerified: peerIdentity.IdentityMode == connect.PeerIdentityModeHybrid,
+				PostQuantumKeyHash:  bytes.Clone(peerIdentity.PostQuantumKeyHash),
 			})
 		}
 	}
@@ -6131,6 +6174,7 @@ func (self *DeviceLocal) applyDestination(
 						clientSettings.WebRtcSettings.UseEgressOnlyIceInterfaces =
 							self.settings.WebRtcSettings.UseEgressOnlyIceInterfaces
 						// an app's windows leave a gap-wedged exit in seconds
+						// while the device's link delivers
 						// (app_window_exit_timers.go)
 						applyAppWindowGapTimeout(clientSettings, self.settings)
 						return clientSettings
@@ -6233,6 +6277,9 @@ func (self *DeviceLocal) applyDestination(
 					self.upgradeMuxSettings.Dns.MemoryTarget = self.dnsMemoryTarget
 					// carry the learned DoH server ordering into the fresh resolvers
 					self.upgradeMuxSettings.Dns.ServerStatsSeed = self.dohServerScoresSeed
+					// the resolvers hold to the device's post quantum setting,
+					// read at each lookup
+					self.upgradeMuxSettings.Dns.PostQuantumRequired = self.postQuantumEncryption.Load
 				}
 				m, err := connect.NewUpgradeMux(
 					self.ctx,
@@ -7062,6 +7109,10 @@ func (self *DeviceLocal) CloseAndWait(ctx context.Context) error {
 func (self *DeviceLocal) close() {
 	if self.networkRetry != nil {
 		self.networkRetry.close()
+	}
+	// the space's policy no longer follows this device
+	if !self.settings.HostedIncompatible {
+		self.networkSpace.removeDevicePostQuantumEncryption(self)
 	}
 	// before any device lock: the unbind may wait on a release answer being
 	// applied
@@ -9847,8 +9898,8 @@ func (self *DeviceLocal) GetControlIpFamilyStatus() string {
 	return GetControlIpFamilyStatus()
 }
 
-// zipWriteEntry writes one entry into an open zip. transform, when non-nil,
-// rewrites the content line by line -- this is how redaction is applied
+// Writes one entry into an open zip. transform, when non-nil, rewrites the
+// content line by line -- this is how redaction is applied
 // without ever holding a whole log file in memory.
 //
 // fi, when non-nil, is the source file's os.FileInfo: the header is built
@@ -9859,6 +9910,27 @@ func (self *DeviceLocal) GetControlIpFamilyStatus() string {
 // time.Now() so they carry a real date rather than zip's 1979 zero-value
 // sentinel.
 func zipWriteEntry(zipWriter *zip.Writer, name string, r io.Reader, fi os.FileInfo, transform func(string) string) error {
+	return zipWriteEntrySplit(zipWriter, name, r, fi, transform, bufio.ScanLines)
+}
+
+// zipWriteEntry for a log file, which a process may be writing as it is read:
+// a transformed entry leaves out a last line without a newline. That line was
+// cut off mid-write, and what is left of an id or an email in it matches no
+// mask (client 01234567-89ab-cdef-0123-4567, synthetic.owner@exam).
+func zipWriteLogFileEntry(zipWriter *zip.Writer, name string, r io.Reader, fi os.FileInfo, transform func(string) string) error {
+	return zipWriteEntrySplit(zipWriter, name, r, fi, transform, scanCompleteLines)
+}
+
+// bufio.ScanLines without a last line that has no newline.
+func scanCompleteLines(data []byte, atEOF bool) (int, []byte, error) {
+	if atEOF && 0 < len(data) && bytes.IndexByte(data, '\n') < 0 {
+		return len(data), nil, nil
+	}
+	return bufio.ScanLines(data, atEOF)
+}
+
+// zipWriteEntry, transforming the lines that split finds.
+func zipWriteEntrySplit(zipWriter *zip.Writer, name string, r io.Reader, fi os.FileInfo, transform func(string) string, split bufio.SplitFunc) error {
 	var hdr *zip.FileHeader
 	if fi != nil {
 		var err error
@@ -9881,6 +9953,7 @@ func zipWriteEntry(zipWriter *zip.Writer, name string, r io.Reader, fi os.FileIn
 		return err
 	}
 	scanner := bufio.NewScanner(r)
+	scanner.Split(split)
 	// glog caps a message at MaxLogMessageLen = 15000, but a line carrying a
 	// backtrace can exceed the scanner's 64KiB default, and a truncated log is
 	// a misleading one.

@@ -179,12 +179,6 @@ inline constexpr const char* AppProviderTunnelStatusUnknown = "unknown";
 inline constexpr const char* AppearanceAuto = "auto";
 inline constexpr const char* AppearanceDark = "dark";
 inline constexpr const char* AppearanceLight = "light";
-inline constexpr const char* ApprovalPageFetchBadStatus = "bad-status";
-inline constexpr const char* ApprovalPageFetchBadUrl = "bad-url";
-inline constexpr const char* ApprovalPageFetchFetched = "fetched";
-inline constexpr const char* ApprovalPageFetchNoConnection = "no-connection";
-inline constexpr const char* ApprovalPageFetchTooSlow = "too-slow";
-inline constexpr const char* ApprovalPageFetchUnreadable = "unreadable";
 inline constexpr int64_t AsyncQueueSize = 32;
 inline constexpr const char* AuthEmailChangeErrorCodeCodeInvalid = "code_invalid";
 inline constexpr const char* AuthEmailChangeErrorCodeEmailInUse = "email_in_use";
@@ -507,6 +501,8 @@ inline constexpr const char* DnsResolverVerificationNone = "none";
 inline constexpr const char* DnsResolverVerificationNotFiltering = "notFiltering";
 inline constexpr const char* DnsResolverVerificationRejected = "rejected";
 inline constexpr const char* DnsResolverVerificationUnconfirmed = "unconfirmed";
+inline constexpr const char* EarningsEmailErrorFailed = "failed";
+inline constexpr const char* EarningsEmailErrorNoEmailLogin = "no_email_login";
 inline constexpr int64_t EmojiTagMaxCount = 6;
 inline constexpr const char* EmojiTagReasonEmpty = "empty";
 inline constexpr const char* EmojiTagReasonNotEmoji = "not_emoji";
@@ -767,6 +763,9 @@ inline constexpr const char* PaywallFeatureUniqueExit = "unique_exit";
 inline constexpr const char* PlanMonthly = "monthly";
 inline constexpr const char* PlanYearly = "yearly";
 inline constexpr const char* PlanYearlyOnboarding = "yearly_onboarding";
+inline constexpr const char* PlayPurchaseReportActionNone = "none";
+inline constexpr const char* PlayPurchaseReportActionReport = "report";
+inline constexpr const char* PlayPurchaseReportActionReportAndAcknowledge = "report_and_acknowledge";
 inline constexpr int64_t PointsLeaderboardNanoPointsPerPoint = 1000000;
 inline constexpr int64_t PointsLeaderboardPageSize = 50;
 inline constexpr const char* PointsLeaderboardSortBlocks = "blocks";
@@ -905,6 +904,12 @@ inline constexpr const char* PurchaseErrorCodeIncorrectCvc = "incorrect_cvc";
 inline constexpr const char* PurchaseErrorCodeQuoteExpired = "quote_expired";
 inline constexpr const char* PurchaseErrorCodeSandboxPurchase = "sandbox_purchase";
 inline constexpr const char* PurchaseErrorCodeUnderpaid = "underpaid";
+inline constexpr int64_t PurchaseReportGeneration = 2;
+inline constexpr const char* PurchaseReportOutcomeCredited = "credited";
+inline constexpr const char* PurchaseReportOutcomeDeferred = "deferred";
+inline constexpr const char* PurchaseReportOutcomeInvalid = "invalid";
+inline constexpr const char* PurchaseReportOutcomeNotThisNetwork = "not_this_network";
+inline constexpr const char* PurchaseReportOutcomeWrongNetwork = "wrong_network";
 inline constexpr const char* PurchaseReportStatusAlreadyCredited = "already_credited";
 inline constexpr const char* PurchaseReportStatusCredited = "credited";
 inline constexpr const char* PurchaseReportStatusInvalid = "invalid";
@@ -1349,7 +1354,6 @@ struct AdvancedSettingsSnapshot;
 struct AdvancedSpeedRow;
 struct AdvancedSummaryItem;
 struct ApiError;
-struct ApprovalPageFetch;
 struct AuthCodeCreateArgs;
 struct AuthCodeCreateError;
 struct AuthCodeCreateResult;
@@ -1487,7 +1491,12 @@ struct DnsResolverSettings;
 struct DnsResolverStatus;
 struct DnsSelectionSummary;
 struct DnsStatusSummary;
+struct EarningsEmailView;
 struct EmojiTagValidation;
+struct EpochEarningsEmailResult;
+struct EpochEarningsEmailSetArgs;
+struct EpochEarningsEmailSetError;
+struct EpochEarningsEmailSetResult;
 struct Exit;
 struct ExperimentAssignment;
 struct ExportOptions;
@@ -2213,6 +2222,7 @@ struct AdvancedSpeedRow {
 	bool HasSpeed{};
 	int64_t SpeedMbps{};
 	bool Slow{};
+	bool Legacy{};
 	bool Removable{};
 	std::string Indicator{};
 	double IndicatorProgress{};
@@ -2232,12 +2242,6 @@ struct AdvancedSummaryItem {
 struct ApiError {
 	std::optional<std::string> code;
 	std::string message{};
-};
-
-struct ApprovalPageFetch {
-	std::string Outcome{};
-	std::string ContentType{};
-	std::string Body{};
 };
 
 struct AuthCodeCreateArgs {
@@ -3430,6 +3434,7 @@ struct DnsPreset {
 	std::string PersonalIdWhereKey{};
 	std::string PersonalIdFormatKey{};
 	std::string QuotaNoteKey{};
+	std::string PostQuantumKey{};
 };
 
 struct DnsPick {
@@ -3441,6 +3446,7 @@ struct DnsPick {
 	std::string CopyKey{};
 	std::string CountryCode{};
 	bool Unencrypted{};
+	std::string PostQuantumKey{};
 	std::optional<DnsPreset> Preset;
 };
 
@@ -3523,12 +3529,38 @@ struct DnsStatusSummary {
 	int64_t BlockedCount{};
 };
 
+struct EarningsEmailView {
+	bool Shown{};
+	bool Checked{};
+	bool Updating{};
+};
+
 struct EmojiTagValidation {
 	bool ok{};
 	int64_t count{};
 	std::string normalized{};
 	std::string reason{};
 	std::string message{};
+};
+
+struct EpochEarningsEmailResult {
+	std::optional<bool> email_login;
+	std::optional<bool> epoch_earnings_email;
+};
+
+struct EpochEarningsEmailSetArgs {
+	bool epoch_earnings_email{};
+};
+
+struct EpochEarningsEmailSetError {
+	std::string code{};
+	std::optional<std::string> message;
+};
+
+struct EpochEarningsEmailSetResult {
+	std::optional<bool> email_login;
+	std::optional<bool> epoch_earnings_email;
+	std::optional<EpochEarningsEmailSetError> error;
 };
 
 struct Exit {
@@ -3573,6 +3605,9 @@ struct Exit {
 	int64_t TestStartedMillis{};
 	double TestLatencyProgress{};
 	double TestSpeedProgress{};
+	int64_t TestRunId{};
+	bool TestSpeedConnecting{};
+	bool TestLegacy{};
 };
 
 struct ExperimentAssignment {
@@ -4664,6 +4699,7 @@ struct NetworkUserUserAuth {
 
 struct OnboardingClickArgs {
 	std::string token{};
+	std::optional<std::string> click_id;
 };
 
 struct OnboardingClickResult {
@@ -4830,6 +4866,10 @@ struct PostQuantumIdentityRow {
 	std::string PublicKeyHash{};
 	std::string DisplayHash{};
 	std::string GroupedHash{};
+	bool PostQuantumVerified{};
+	std::string PostQuantumKeyHash{};
+	std::string PostQuantumDisplayHash{};
+	std::string PostQuantumGroupedHash{};
 };
 
 struct PostQuantumUnavailable {
@@ -4967,6 +5007,8 @@ struct ProviderGridPoint {
 struct ProviderIdentity {
 	std::optional<std::string> ClientId;
 	std::string PublicKey{};
+	bool PostQuantumVerified{};
+	std::string PostQuantumKeyHash{};
 };
 
 struct ProviderRankingNumber {
@@ -5012,6 +5054,7 @@ struct ProviderSpeedResult {
 	std::string Indicator{};
 	double IndicatorProgress{};
 	std::string Tone{};
+	bool Legacy{};
 };
 
 struct ProviderStatusCountry {
@@ -6608,8 +6651,6 @@ inline void to_json(nlohmann::json& j, const AdvancedSummaryItem& v);
 inline void from_json(const nlohmann::json& j, AdvancedSummaryItem& v);
 inline void to_json(nlohmann::json& j, const ApiError& v);
 inline void from_json(const nlohmann::json& j, ApiError& v);
-inline void to_json(nlohmann::json& j, const ApprovalPageFetch& v);
-inline void from_json(const nlohmann::json& j, ApprovalPageFetch& v);
 inline void to_json(nlohmann::json& j, const AuthCodeCreateArgs& v);
 inline void from_json(const nlohmann::json& j, AuthCodeCreateArgs& v);
 inline void to_json(nlohmann::json& j, const AuthCodeCreateError& v);
@@ -6884,8 +6925,18 @@ inline void to_json(nlohmann::json& j, const DnsSelectionSummary& v);
 inline void from_json(const nlohmann::json& j, DnsSelectionSummary& v);
 inline void to_json(nlohmann::json& j, const DnsStatusSummary& v);
 inline void from_json(const nlohmann::json& j, DnsStatusSummary& v);
+inline void to_json(nlohmann::json& j, const EarningsEmailView& v);
+inline void from_json(const nlohmann::json& j, EarningsEmailView& v);
 inline void to_json(nlohmann::json& j, const EmojiTagValidation& v);
 inline void from_json(const nlohmann::json& j, EmojiTagValidation& v);
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailResult& v);
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailResult& v);
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailSetArgs& v);
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailSetArgs& v);
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailSetError& v);
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailSetError& v);
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailSetResult& v);
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailSetResult& v);
 inline void to_json(nlohmann::json& j, const Exit& v);
 inline void from_json(const nlohmann::json& j, Exit& v);
 inline void to_json(nlohmann::json& j, const ExperimentAssignment& v);
@@ -8876,6 +8927,7 @@ inline void to_json(nlohmann::json& j, const AdvancedSpeedRow& v) {
 	j["HasSpeed"] = v.HasSpeed;
 	j["SpeedMbps"] = v.SpeedMbps;
 	j["Slow"] = v.Slow;
+	j["Legacy"] = v.Legacy;
 	j["Removable"] = v.Removable;
 	j["Indicator"] = v.Indicator;
 	j["IndicatorProgress"] = v.IndicatorProgress;
@@ -8910,6 +8962,9 @@ inline void from_json(const nlohmann::json& j, AdvancedSpeedRow& v) {
 	}
 	if (auto it = j.find("Slow"); it != j.end() && !it->is_null()) {
 		it->get_to(v.Slow);
+	}
+	if (auto it = j.find("Legacy"); it != j.end() && !it->is_null()) {
+		it->get_to(v.Legacy);
 	}
 	if (auto it = j.find("Removable"); it != j.end() && !it->is_null()) {
 		it->get_to(v.Removable);
@@ -9004,27 +9059,6 @@ inline void from_json(const nlohmann::json& j, ApiError& v) {
 	}
 	if (auto it = j.find("message"); it != j.end() && !it->is_null()) {
 		it->get_to(v.message);
-	}
-}
-
-inline void to_json(nlohmann::json& j, const ApprovalPageFetch& v) {
-	j = nlohmann::json::object();
-	j["Outcome"] = v.Outcome;
-	j["ContentType"] = v.ContentType;
-	j["Body"] = v.Body;
-}
-inline void from_json(const nlohmann::json& j, ApprovalPageFetch& v) {
-	if (!j.is_object()) {
-		return;
-	}
-	if (auto it = j.find("Outcome"); it != j.end() && !it->is_null()) {
-		it->get_to(v.Outcome);
-	}
-	if (auto it = j.find("ContentType"); it != j.end() && !it->is_null()) {
-		it->get_to(v.ContentType);
-	}
-	if (auto it = j.find("Body"); it != j.end() && !it->is_null()) {
-		it->get_to(v.Body);
 	}
 }
 
@@ -14472,6 +14506,7 @@ inline void to_json(nlohmann::json& j, const DnsPreset& v) {
 	j["PersonalIdWhereKey"] = v.PersonalIdWhereKey;
 	j["PersonalIdFormatKey"] = v.PersonalIdFormatKey;
 	j["QuotaNoteKey"] = v.QuotaNoteKey;
+	j["PostQuantumKey"] = v.PostQuantumKey;
 }
 inline void from_json(const nlohmann::json& j, DnsPreset& v) {
 	if (!j.is_object()) {
@@ -14537,6 +14572,9 @@ inline void from_json(const nlohmann::json& j, DnsPreset& v) {
 	if (auto it = j.find("QuotaNoteKey"); it != j.end() && !it->is_null()) {
 		it->get_to(v.QuotaNoteKey);
 	}
+	if (auto it = j.find("PostQuantumKey"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumKey);
+	}
 }
 
 inline void to_json(nlohmann::json& j, const DnsPick& v) {
@@ -14549,6 +14587,7 @@ inline void to_json(nlohmann::json& j, const DnsPick& v) {
 	j["CopyKey"] = v.CopyKey;
 	j["CountryCode"] = v.CountryCode;
 	j["Unencrypted"] = v.Unencrypted;
+	j["PostQuantumKey"] = v.PostQuantumKey;
 	if (v.Preset) {
 		j["Preset"] = *v.Preset;
 	}
@@ -14580,6 +14619,9 @@ inline void from_json(const nlohmann::json& j, DnsPick& v) {
 	}
 	if (auto it = j.find("Unencrypted"); it != j.end() && !it->is_null()) {
 		it->get_to(v.Unencrypted);
+	}
+	if (auto it = j.find("PostQuantumKey"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumKey);
 	}
 	if (auto it = j.find("Preset"); it != j.end() && !it->is_null()) {
 		DnsPreset tmp{};
@@ -14925,6 +14967,27 @@ inline void from_json(const nlohmann::json& j, DnsStatusSummary& v) {
 	}
 }
 
+inline void to_json(nlohmann::json& j, const EarningsEmailView& v) {
+	j = nlohmann::json::object();
+	j["Shown"] = v.Shown;
+	j["Checked"] = v.Checked;
+	j["Updating"] = v.Updating;
+}
+inline void from_json(const nlohmann::json& j, EarningsEmailView& v) {
+	if (!j.is_object()) {
+		return;
+	}
+	if (auto it = j.find("Shown"); it != j.end() && !it->is_null()) {
+		it->get_to(v.Shown);
+	}
+	if (auto it = j.find("Checked"); it != j.end() && !it->is_null()) {
+		it->get_to(v.Checked);
+	}
+	if (auto it = j.find("Updating"); it != j.end() && !it->is_null()) {
+		it->get_to(v.Updating);
+	}
+}
+
 inline void to_json(nlohmann::json& j, const EmojiTagValidation& v) {
 	j = nlohmann::json::object();
 	j["ok"] = v.ok;
@@ -14951,6 +15014,98 @@ inline void from_json(const nlohmann::json& j, EmojiTagValidation& v) {
 	}
 	if (auto it = j.find("message"); it != j.end() && !it->is_null()) {
 		it->get_to(v.message);
+	}
+}
+
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailResult& v) {
+	j = nlohmann::json::object();
+	if (v.email_login) {
+		j["email_login"] = *v.email_login;
+	}
+	if (v.epoch_earnings_email) {
+		j["epoch_earnings_email"] = *v.epoch_earnings_email;
+	}
+}
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailResult& v) {
+	if (!j.is_object()) {
+		return;
+	}
+	if (auto it = j.find("email_login"); it != j.end() && !it->is_null()) {
+		bool tmp{};
+		it->get_to(tmp);
+		v.email_login = std::move(tmp);
+	}
+	if (auto it = j.find("epoch_earnings_email"); it != j.end() && !it->is_null()) {
+		bool tmp{};
+		it->get_to(tmp);
+		v.epoch_earnings_email = std::move(tmp);
+	}
+}
+
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailSetArgs& v) {
+	j = nlohmann::json::object();
+	j["epoch_earnings_email"] = v.epoch_earnings_email;
+}
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailSetArgs& v) {
+	if (!j.is_object()) {
+		return;
+	}
+	if (auto it = j.find("epoch_earnings_email"); it != j.end() && !it->is_null()) {
+		it->get_to(v.epoch_earnings_email);
+	}
+}
+
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailSetError& v) {
+	j = nlohmann::json::object();
+	j["code"] = v.code;
+	if (v.message) {
+		j["message"] = *v.message;
+	}
+}
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailSetError& v) {
+	if (!j.is_object()) {
+		return;
+	}
+	if (auto it = j.find("code"); it != j.end() && !it->is_null()) {
+		it->get_to(v.code);
+	}
+	if (auto it = j.find("message"); it != j.end() && !it->is_null()) {
+		std::string tmp{};
+		it->get_to(tmp);
+		v.message = std::move(tmp);
+	}
+}
+
+inline void to_json(nlohmann::json& j, const EpochEarningsEmailSetResult& v) {
+	j = nlohmann::json::object();
+	if (v.email_login) {
+		j["email_login"] = *v.email_login;
+	}
+	if (v.epoch_earnings_email) {
+		j["epoch_earnings_email"] = *v.epoch_earnings_email;
+	}
+	if (v.error) {
+		j["error"] = *v.error;
+	}
+}
+inline void from_json(const nlohmann::json& j, EpochEarningsEmailSetResult& v) {
+	if (!j.is_object()) {
+		return;
+	}
+	if (auto it = j.find("email_login"); it != j.end() && !it->is_null()) {
+		bool tmp{};
+		it->get_to(tmp);
+		v.email_login = std::move(tmp);
+	}
+	if (auto it = j.find("epoch_earnings_email"); it != j.end() && !it->is_null()) {
+		bool tmp{};
+		it->get_to(tmp);
+		v.epoch_earnings_email = std::move(tmp);
+	}
+	if (auto it = j.find("error"); it != j.end() && !it->is_null()) {
+		EpochEarningsEmailSetError tmp{};
+		it->get_to(tmp);
+		v.error = std::move(tmp);
 	}
 }
 
@@ -15001,6 +15156,9 @@ inline void to_json(nlohmann::json& j, const Exit& v) {
 	j["TestStartedMillis"] = v.TestStartedMillis;
 	j["TestLatencyProgress"] = v.TestLatencyProgress;
 	j["TestSpeedProgress"] = v.TestSpeedProgress;
+	j["TestRunId"] = v.TestRunId;
+	j["TestSpeedConnecting"] = v.TestSpeedConnecting;
+	j["TestLegacy"] = v.TestLegacy;
 }
 inline void from_json(const nlohmann::json& j, Exit& v) {
 	if (!j.is_object()) {
@@ -15132,6 +15290,15 @@ inline void from_json(const nlohmann::json& j, Exit& v) {
 	}
 	if (auto it = j.find("TestSpeedProgress"); it != j.end() && !it->is_null()) {
 		it->get_to(v.TestSpeedProgress);
+	}
+	if (auto it = j.find("TestRunId"); it != j.end() && !it->is_null()) {
+		it->get_to(v.TestRunId);
+	}
+	if (auto it = j.find("TestSpeedConnecting"); it != j.end() && !it->is_null()) {
+		it->get_to(v.TestSpeedConnecting);
+	}
+	if (auto it = j.find("TestLegacy"); it != j.end() && !it->is_null()) {
+		it->get_to(v.TestLegacy);
 	}
 }
 
@@ -20132,6 +20299,9 @@ inline void from_json(const nlohmann::json& j, NetworkUserUserAuth& v) {
 inline void to_json(nlohmann::json& j, const OnboardingClickArgs& v) {
 	j = nlohmann::json::object();
 	j["token"] = v.token;
+	if (v.click_id) {
+		j["click_id"] = *v.click_id;
+	}
 }
 inline void from_json(const nlohmann::json& j, OnboardingClickArgs& v) {
 	if (!j.is_object()) {
@@ -20139,6 +20309,11 @@ inline void from_json(const nlohmann::json& j, OnboardingClickArgs& v) {
 	}
 	if (auto it = j.find("token"); it != j.end() && !it->is_null()) {
 		it->get_to(v.token);
+	}
+	if (auto it = j.find("click_id"); it != j.end() && !it->is_null()) {
+		std::string tmp{};
+		it->get_to(tmp);
+		v.click_id = std::move(tmp);
 	}
 }
 
@@ -20900,6 +21075,10 @@ inline void to_json(nlohmann::json& j, const PostQuantumIdentityRow& v) {
 	j["PublicKeyHash"] = v.PublicKeyHash;
 	j["DisplayHash"] = v.DisplayHash;
 	j["GroupedHash"] = v.GroupedHash;
+	j["PostQuantumVerified"] = v.PostQuantumVerified;
+	j["PostQuantumKeyHash"] = v.PostQuantumKeyHash;
+	j["PostQuantumDisplayHash"] = v.PostQuantumDisplayHash;
+	j["PostQuantumGroupedHash"] = v.PostQuantumGroupedHash;
 }
 inline void from_json(const nlohmann::json& j, PostQuantumIdentityRow& v) {
 	if (!j.is_object()) {
@@ -20921,6 +21100,18 @@ inline void from_json(const nlohmann::json& j, PostQuantumIdentityRow& v) {
 	}
 	if (auto it = j.find("GroupedHash"); it != j.end() && !it->is_null()) {
 		it->get_to(v.GroupedHash);
+	}
+	if (auto it = j.find("PostQuantumVerified"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumVerified);
+	}
+	if (auto it = j.find("PostQuantumKeyHash"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumKeyHash);
+	}
+	if (auto it = j.find("PostQuantumDisplayHash"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumDisplayHash);
+	}
+	if (auto it = j.find("PostQuantumGroupedHash"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumGroupedHash);
 	}
 }
 
@@ -21554,6 +21745,8 @@ inline void to_json(nlohmann::json& j, const ProviderIdentity& v) {
 		j["ClientId"] = *v.ClientId;
 	}
 	j["PublicKey"] = v.PublicKey;
+	j["PostQuantumVerified"] = v.PostQuantumVerified;
+	j["PostQuantumKeyHash"] = v.PostQuantumKeyHash;
 }
 inline void from_json(const nlohmann::json& j, ProviderIdentity& v) {
 	if (!j.is_object()) {
@@ -21566,6 +21759,12 @@ inline void from_json(const nlohmann::json& j, ProviderIdentity& v) {
 	}
 	if (auto it = j.find("PublicKey"); it != j.end() && !it->is_null()) {
 		it->get_to(v.PublicKey);
+	}
+	if (auto it = j.find("PostQuantumVerified"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumVerified);
+	}
+	if (auto it = j.find("PostQuantumKeyHash"); it != j.end() && !it->is_null()) {
+		it->get_to(v.PostQuantumKeyHash);
 	}
 }
 
@@ -21716,6 +21915,7 @@ inline void to_json(nlohmann::json& j, const ProviderSpeedResult& v) {
 	j["Indicator"] = v.Indicator;
 	j["IndicatorProgress"] = v.IndicatorProgress;
 	j["Tone"] = v.Tone;
+	j["Legacy"] = v.Legacy;
 }
 inline void from_json(const nlohmann::json& j, ProviderSpeedResult& v) {
 	if (!j.is_object()) {
@@ -21773,6 +21973,9 @@ inline void from_json(const nlohmann::json& j, ProviderSpeedResult& v) {
 	}
 	if (auto it = j.find("Tone"); it != j.end() && !it->is_null()) {
 		it->get_to(v.Tone);
+	}
+	if (auto it = j.find("Legacy"); it != j.end() && !it->is_null()) {
+		it->get_to(v.Legacy);
 	}
 }
 
@@ -28706,6 +28909,9 @@ using DnsLookupWindowChangeListener = std::function<void(std::optional<DnsLookup
 using DnsLookupsListener = std::function<void()>;
 using DnsResolverSettingsChangeListener = std::function<void(std::optional<DnsResolverSettings> dns_resolver_settings)>;
 using DnsResolverStatusChangeListener = std::function<void(std::optional<DnsResolverStatus> dns_resolver_status)>;
+using EarningsEmailViewListener = std::function<void(std::optional<EarningsEmailView> view, std::string error_code)>;
+using EpochEarningsEmailGetCallback = std::function<void(std::optional<EpochEarningsEmailResult> result, std::optional<std::string> err_param)>;
+using EpochEarningsEmailSetCallback = std::function<void(std::optional<EpochEarningsEmailSetResult> result, std::optional<std::string> err_param)>;
 using ExitFilterStatusChangeListener = std::function<void(std::string exit_filter_status)>;
 using ExtenderProvideStatusChangeListener = std::function<void(std::optional<ExtenderProvideStatus> status)>;
 using ExtenderStatusChangeListener = std::function<void(std::optional<ExtenderStatus> status)>;
@@ -29132,6 +29338,7 @@ public:
 	void shuffle() const;
 	bool stopTestingConnectedProviders() const;
 	int64_t testConnectedProviders() const;
+	int64_t testConnectedProvidersRun(int64_t run_id) const;
 	void uploadLogs(const std::string& feedback_id, UploadLogsCallback callback) const;
 };
 
@@ -29164,9 +29371,12 @@ public:
 	AccountPreferencesViewController() = default;
 	explicit AccountPreferencesViewController(uint64_t h) : detail::Handle(h) {}
 	Sub addAllowProductUpdatesListener(AllowProductUpdatesListener listener) const;
+	Sub addEarningsEmailViewListener(EarningsEmailViewListener listener) const;
 	Sub addProductUpdatesViewListener(ProductUpdatesViewListener listener) const;
 	void close() const;
 	bool getAllowProductUpdates() const;
+	std::string getEarningsEmailError() const;
+	std::optional<EarningsEmailView> getEarningsEmailView() const;
 	std::string getProductUpdatesError() const;
 	std::optional<ProductUpdatesView> getProductUpdatesView() const;
 	void refresh() const;
@@ -29174,6 +29384,7 @@ public:
 	void start() const;
 	void stop() const;
 	void updateAllowProductUpdates(bool allow) const;
+	void updateEarningsEmail(bool checked) const;
 	void updateProductUpdates(bool checked, const std::string& email, const std::string& surface) const;
 };
 
@@ -29259,6 +29470,8 @@ public:
 	void deleteApiKey(const std::optional<DeleteApiKeyArgs>& args, DeleteApiKeyCallback callback) const;
 	void deviceSetName(const std::optional<DeviceSetNameArgs>& device_set_name, DeviceSetNameCallback callback) const;
 	void dismissAccountSignInNotice() const;
+	void epochEarningsEmailGet(EpochEarningsEmailGetCallback callback) const;
+	void epochEarningsEmailUpdate(const std::optional<EpochEarningsEmailSetArgs>& args, EpochEarningsEmailSetCallback callback) const;
 	void findLocations(const std::optional<FindLocationsArgs>& find_locations, FindLocationsCallback callback) const;
 	void findProviderCarriers(const std::optional<FindProviderCarriersArgs>& args, FindProviderCarriersCallback callback) const;
 	void findProviderLocations(const std::optional<FindLocationsArgs>& find_locations, FindLocationsCallback callback) const;
@@ -29309,6 +29522,7 @@ public:
 	void onboardingOfferIssue(const std::optional<OnboardingOfferIssueArgs>& args, OnboardingOfferIssueCallback callback) const;
 	AccountDeletionViewController openAccountDeletionViewController() const;
 	AccountPointsViewController openAccountPointsViewController() const;
+	AccountPreferencesViewController openAccountPreferencesViewController() const;
 	BlockedLocationsViewController openBlockedLocationsViewController() const;
 	ClientSessionViewController openClientSessionViewController() const;
 	CrashReportViewController openCrashReportViewController(const CrashReportStore& store) const;
@@ -29951,7 +30165,7 @@ public:
 	std::vector<uint8_t> getProvideTlsCertificatePem() const;
 	std::vector<uint8_t> getProvideTlsPrivateKeyPem() const;
 	std::vector<uint8_t> getExtenderKeySeed() const;
-	/* the raw public identity key (post quantum identity) */
+	/* the raw public Ed25519 identity key (the identity key screens) */
 	std::vector<uint8_t> getPublicIdentityKey() const;
 	/* starts the device's hotspot proxy, which lives as long as the device:
 	 * once, right after the device is made and before setRpcServer */
@@ -30099,7 +30313,7 @@ public:
 	void syncSnChainSettings(SnEpochCallback callback) const;
 	void syncSnWallet(SnGetWalletCallback callback) const;
 	bool waitForClose(int64_t timeout_milliseconds) const;
-	/* the raw public identity key (post quantum identity) */
+	/* the raw public Ed25519 identity key (the identity key screens) */
 	std::vector<uint8_t> getPublicIdentityKey() const;
 };
 
@@ -33444,6 +33658,106 @@ inline void oneshot_dns_resolver_status_change(void* user_data, const char* dns_
 			dns_resolver_status_v = parseJson<DnsResolverStatus>(dns_resolver_status_json);
 		}
 		(*f)(std::move(dns_resolver_status_v));
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "urnet callback error: %s\n", e.what());
+	} catch (...) {
+	}
+	delete f;
+}
+
+inline void retained_earnings_email_view(void* user_data, const char* view_json, const char* error_code) {
+	auto* f = static_cast<EarningsEmailViewListener*>(user_data);
+	try {
+		std::optional<EarningsEmailView> view_v;
+		if (view_json) {
+			view_v = parseJson<EarningsEmailView>(view_json);
+		}
+		(*f)(std::move(view_v), std::string(error_code ? error_code : ""));
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "urnet callback error: %s\n", e.what());
+	} catch (...) {
+	}
+}
+inline void oneshot_earnings_email_view(void* user_data, const char* view_json, const char* error_code) {
+	auto* f = static_cast<EarningsEmailViewListener*>(user_data);
+	try {
+		std::optional<EarningsEmailView> view_v;
+		if (view_json) {
+			view_v = parseJson<EarningsEmailView>(view_json);
+		}
+		(*f)(std::move(view_v), std::string(error_code ? error_code : ""));
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "urnet callback error: %s\n", e.what());
+	} catch (...) {
+	}
+	delete f;
+}
+
+inline void retained_epoch_earnings_email_get(void* user_data, const char* result_json, const char* err_param) {
+	auto* f = static_cast<EpochEarningsEmailGetCallback*>(user_data);
+	try {
+		std::optional<EpochEarningsEmailResult> result_v;
+		if (result_json) {
+			result_v = parseJson<EpochEarningsEmailResult>(result_json);
+		}
+		std::optional<std::string> err_param_v;
+		if (err_param) {
+			err_param_v = std::string(err_param);
+		}
+		(*f)(std::move(result_v), std::move(err_param_v));
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "urnet callback error: %s\n", e.what());
+	} catch (...) {
+	}
+}
+inline void oneshot_epoch_earnings_email_get(void* user_data, const char* result_json, const char* err_param) {
+	auto* f = static_cast<EpochEarningsEmailGetCallback*>(user_data);
+	try {
+		std::optional<EpochEarningsEmailResult> result_v;
+		if (result_json) {
+			result_v = parseJson<EpochEarningsEmailResult>(result_json);
+		}
+		std::optional<std::string> err_param_v;
+		if (err_param) {
+			err_param_v = std::string(err_param);
+		}
+		(*f)(std::move(result_v), std::move(err_param_v));
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "urnet callback error: %s\n", e.what());
+	} catch (...) {
+	}
+	delete f;
+}
+
+inline void retained_epoch_earnings_email_set(void* user_data, const char* result_json, const char* err_param) {
+	auto* f = static_cast<EpochEarningsEmailSetCallback*>(user_data);
+	try {
+		std::optional<EpochEarningsEmailSetResult> result_v;
+		if (result_json) {
+			result_v = parseJson<EpochEarningsEmailSetResult>(result_json);
+		}
+		std::optional<std::string> err_param_v;
+		if (err_param) {
+			err_param_v = std::string(err_param);
+		}
+		(*f)(std::move(result_v), std::move(err_param_v));
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "urnet callback error: %s\n", e.what());
+	} catch (...) {
+	}
+}
+inline void oneshot_epoch_earnings_email_set(void* user_data, const char* result_json, const char* err_param) {
+	auto* f = static_cast<EpochEarningsEmailSetCallback*>(user_data);
+	try {
+		std::optional<EpochEarningsEmailSetResult> result_v;
+		if (result_json) {
+			result_v = parseJson<EpochEarningsEmailSetResult>(result_json);
+		}
+		std::optional<std::string> err_param_v;
+		if (err_param) {
+			err_param_v = std::string(err_param);
+		}
+		(*f)(std::move(result_v), std::move(err_param_v));
 	} catch (const std::exception& e) {
 		std::fprintf(stderr, "urnet callback error: %s\n", e.what());
 	} catch (...) {
@@ -40485,6 +40799,10 @@ inline int64_t Device::testConnectedProviders() const {
 	int64_t r = urnet_device_test_connected_providers(handle());
 	return r;
 }
+inline int64_t Device::testConnectedProvidersRun(int64_t run_id) const {
+	int64_t r = urnet_device_test_connected_providers_run(handle(), run_id);
+	return r;
+}
 inline void Device::uploadLogs(const std::string& feedback_id, UploadLogsCallback callback) const {
 	auto* callback_fn = callback ? new UploadLogsCallback(std::move(callback)) : nullptr;
 	char* err_c = nullptr;
@@ -40575,6 +40893,17 @@ inline Sub AccountPreferencesViewController::addAllowProductUpdatesListener(Allo
 	}
 	return r;
 }
+inline Sub AccountPreferencesViewController::addEarningsEmailViewListener(EarningsEmailViewListener listener) const {
+	std::shared_ptr<EarningsEmailViewListener> listener_fn;
+	if (listener) {
+		listener_fn = std::make_shared<EarningsEmailViewListener>(std::move(listener));
+	}
+	Sub r(urnet_account_preferences_view_controller_add_earnings_email_view_listener(handle(), listener_fn ? &detail::retained_earnings_email_view : nullptr, listener_fn.get()));
+	if (listener_fn) {
+		r.retain(listener_fn);
+	}
+	return r;
+}
 inline Sub AccountPreferencesViewController::addProductUpdatesViewListener(ProductUpdatesViewListener listener) const {
 	std::shared_ptr<ProductUpdatesViewListener> listener_fn;
 	if (listener) {
@@ -40592,6 +40921,18 @@ inline void AccountPreferencesViewController::close() const {
 inline bool AccountPreferencesViewController::getAllowProductUpdates() const {
 	bool r = urnet_account_preferences_view_controller_get_allow_product_updates(handle());
 	return r;
+}
+inline std::string AccountPreferencesViewController::getEarningsEmailError() const {
+	char* r_c = urnet_account_preferences_view_controller_get_earnings_email_error(handle());
+	return detail::takeString(r_c);
+}
+inline std::optional<EarningsEmailView> AccountPreferencesViewController::getEarningsEmailView() const {
+	char* r_c = urnet_account_preferences_view_controller_get_earnings_email_view(handle());
+	auto r_s = detail::takeStringOpt(r_c);
+	if (!r_s) {
+		return std::nullopt;
+	}
+	return detail::parseJson<EarningsEmailView>(r_s->c_str());
 }
 inline std::string AccountPreferencesViewController::getProductUpdatesError() const {
 	char* r_c = urnet_account_preferences_view_controller_get_product_updates_error(handle());
@@ -40619,6 +40960,9 @@ inline void AccountPreferencesViewController::stop() const {
 }
 inline void AccountPreferencesViewController::updateAllowProductUpdates(bool allow) const {
 	urnet_account_preferences_view_controller_update_allow_product_updates(handle(), allow);
+}
+inline void AccountPreferencesViewController::updateEarningsEmail(bool checked) const {
+	urnet_account_preferences_view_controller_update_earnings_email(handle(), checked);
 }
 inline void AccountPreferencesViewController::updateProductUpdates(bool checked, const std::string& email, const std::string& surface) const {
 	urnet_account_preferences_view_controller_update_product_updates(handle(), checked, email.c_str(), surface.c_str());
@@ -41127,6 +41471,20 @@ inline void Api::deviceSetName(const std::optional<DeviceSetNameArgs>& device_se
 inline void Api::dismissAccountSignInNotice() const {
 	urnet_api_dismiss_account_sign_in_notice(handle());
 }
+inline void Api::epochEarningsEmailGet(EpochEarningsEmailGetCallback callback) const {
+	auto* callback_fn = callback ? new EpochEarningsEmailGetCallback(std::move(callback)) : nullptr;
+	urnet_api_epoch_earnings_email_get(handle(), callback_fn ? &detail::oneshot_epoch_earnings_email_get : nullptr, callback_fn);
+}
+inline void Api::epochEarningsEmailUpdate(const std::optional<EpochEarningsEmailSetArgs>& args, EpochEarningsEmailSetCallback callback) const {
+	std::string args_json;
+	const char* args_c = nullptr;
+	if (args) {
+		args_json = nlohmann::json(*args).dump();
+		args_c = args_json.c_str();
+	}
+	auto* callback_fn = callback ? new EpochEarningsEmailSetCallback(std::move(callback)) : nullptr;
+	urnet_api_epoch_earnings_email_update(handle(), args_c, callback_fn ? &detail::oneshot_epoch_earnings_email_set : nullptr, callback_fn);
+}
 inline void Api::findLocations(const std::optional<FindLocationsArgs>& find_locations, FindLocationsCallback callback) const {
 	std::string find_locations_json;
 	const char* find_locations_c = nullptr;
@@ -41439,6 +41797,10 @@ inline AccountDeletionViewController Api::openAccountDeletionViewController() co
 }
 inline AccountPointsViewController Api::openAccountPointsViewController() const {
 	AccountPointsViewController r(urnet_api_open_account_points_view_controller(handle()));
+	return r;
+}
+inline AccountPreferencesViewController Api::openAccountPreferencesViewController() const {
+	AccountPreferencesViewController r(urnet_api_open_account_preferences_view_controller(handle()));
 	return r;
 }
 inline BlockedLocationsViewController Api::openBlockedLocationsViewController() const {
@@ -49605,6 +49967,16 @@ inline std::optional<DnsResolverSettings> dnsResolverSettingsWithPreset(const st
 	}
 	return detail::parseJson<DnsResolverSettings>(r_s->c_str());
 }
+inline std::string earningsEmailSetResultError(const std::optional<EpochEarningsEmailSetResult>& result) {
+	std::string result_json;
+	const char* result_c = nullptr;
+	if (result) {
+		result_json = nlohmann::json(*result).dump();
+		result_c = result_json.c_str();
+	}
+	char* r_c = urnet_earnings_email_set_result_error(result_c);
+	return detail::takeString(r_c);
+}
 inline std::string encodeBase58(const uint8_t* data, int32_t data_len) {
 	char* r_c = urnet_encode_base58(data, data_len);
 	return detail::takeString(r_c);
@@ -49726,14 +50098,6 @@ inline std::string feedbackSendErrorKindFor(const std::optional<FeedbackSendResu
 	}
 	char* r_c = urnet_feedback_send_error_kind_for(result_c, error_message.c_str());
 	return detail::takeString(r_c);
-}
-inline std::optional<ApprovalPageFetch> fetchApprovalPageDescriptor(const std::string& descriptor_url, const std::string& user_agent, int64_t timeout_millis, int64_t max_body_bytes) {
-	char* r_c = urnet_fetch_approval_page_descriptor(descriptor_url.c_str(), user_agent.c_str(), timeout_millis, max_body_bytes);
-	auto r_s = detail::takeStringOpt(r_c);
-	if (!r_s) {
-		return std::nullopt;
-	}
-	return detail::parseJson<ApprovalPageFetch>(r_s->c_str());
 }
 inline std::optional<FindProviderCarriersArgs> findProviderCarriersArgsForLocation(const std::optional<ConnectLocation>& location) {
 	std::string location_json;
@@ -49880,6 +50244,10 @@ inline std::optional<DnsPresetProviderList> getDnsPresetProviders() {
 		return std::nullopt;
 	}
 	return detail::parseJson<DnsPresetProviderList>(r_s->c_str());
+}
+inline std::string getDnsResolverPostQuantumKey(const std::string& doh_url) {
+	char* r_c = urnet_get_dns_resolver_post_quantum_key(doh_url.c_str());
+	return detail::takeString(r_c);
 }
 inline std::string getExtenderColorHex(const std::string& ip) {
 	char* r_c = urnet_get_extender_color_hex(ip.c_str());
@@ -50328,6 +50696,20 @@ inline DeviceRemote newDeviceRemoteWithDefaults(const NetworkSpace& network_spac
 		detail::throwError(err_c);
 	}
 	return r;
+}
+inline std::optional<EarningsEmailView> newEarningsEmailView(const std::optional<EpochEarningsEmailResult>& setting, bool updating) {
+	std::string setting_json;
+	const char* setting_c = nullptr;
+	if (setting) {
+		setting_json = nlohmann::json(*setting).dump();
+		setting_c = setting_json.c_str();
+	}
+	char* r_c = urnet_new_earnings_email_view(setting_c, updating);
+	auto r_s = detail::takeStringOpt(r_c);
+	if (!r_s) {
+		return std::nullopt;
+	}
+	return detail::parseJson<EarningsEmailView>(r_s->c_str());
 }
 inline std::optional<ExportOptions> newExportOptions() {
 	char* r_c = urnet_new_export_options();
@@ -50903,6 +51285,14 @@ inline std::optional<StringList> paymentMethods(const std::optional<CryptoPaymen
 }
 inline std::string planAccountName(const std::string& network_name, bool guest) {
 	char* r_c = urnet_plan_account_name(network_name.c_str(), guest);
+	return detail::takeString(r_c);
+}
+inline std::string playPurchaseReportAction(bool purchased, bool acknowledged, bool linked_to_account, bool has_persisted_proof, const std::string& reported_terminal_status, int64_t reported_generation) {
+	char* r_c = urnet_play_purchase_report_action(purchased, acknowledged, linked_to_account, has_persisted_proof, reported_terminal_status.c_str(), reported_generation);
+	return detail::takeString(r_c);
+}
+inline std::string playPurchaseReportOutcome(const std::string& status, bool linked_to_account) {
+	char* r_c = urnet_play_purchase_report_outcome(status.c_str(), linked_to_account);
 	return detail::takeString(r_c);
 }
 inline std::optional<PointsLeaderboardKey> pointsLeaderboardKeyOf(const std::optional<PointsLeaderboardRow>& row) {
@@ -51697,6 +52087,10 @@ inline std::string vlessSettingsLink(const std::optional<VlessSettings>& setting
 		settings_c = settings_json.c_str();
 	}
 	char* r_c = urnet_vless_settings_link(settings_c);
+	return detail::takeString(r_c);
+}
+inline std::string welcomeOfferAppleRedeemCode(const std::string& apple_offer_code, int64_t expires_at_unix_millis, int64_t now_unix_millis) {
+	char* r_c = urnet_welcome_offer_apple_redeem_code(apple_offer_code.c_str(), expires_at_unix_millis, now_unix_millis);
 	return detail::takeString(r_c);
 }
 inline bool welcomeOfferShows(const std::string& variant, bool available) {

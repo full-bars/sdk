@@ -1,3 +1,5 @@
+//go:build !ios_extension
+
 package sdk
 
 // sn_claim_relay.go — everything the apps draw about a network's settlement v2
@@ -227,7 +229,7 @@ func (self *Api) SnClaimRelayClaimNow(args *SnClaimRelayClaimNowArgs, callback S
 	go connect.HandleError(func() {
 		connect.HttpPostWithRawFunction(
 			self.ctx,
-			self.getHttpPostRaw(),
+			connect.NewIdempotentOperation(self.idempotentOperationSettings).HttpPostRaw(self.getHttpPostRaw()),
 			fmt.Sprintf("%s/sn/claim-relay/claim-now", self.apiUrl),
 			args,
 			self.GetByJwt(),
@@ -241,7 +243,7 @@ func (self *Api) SnClaimRelayClaimNow(args *SnClaimRelayClaimNowArgs, callback S
 func (self *Api) SnClaimRelayClaimNowSyncWithContext(ctx context.Context, args *SnClaimRelayClaimNowArgs) (*SnClaimRelayClaimNowResult, error) {
 	return connect.HttpPostWithRawFunction(
 		ctx,
-		self.getHttpPostRaw(),
+		connect.NewIdempotentOperation(self.idempotentOperationSettings).HttpPostRaw(self.getHttpPostRaw()),
 		fmt.Sprintf("%s/sn/claim-relay/claim-now", self.apiUrl),
 		args,
 		self.GetByJwt(),
