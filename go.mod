@@ -91,7 +91,7 @@ require (
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/theodorsm/covert-dtls v1.5.1 // indirect
-	github.com/urnetwork/quic-go v0.0.0-20261123174147-dea870c3e5e6 // indirect
+	github.com/urnetwork/quic-go v0.0.0 // indirect
 	github.com/urnetwork/userwireguard v0.0.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	golang.org/x/exp v0.0.0-20261201173642-769317750722 // indirect
@@ -110,9 +110,9 @@ require (
 
 retract [v0.0.1, v1.0.0]
 
-replace github.com/urnetwork/connect => github.com/full-bars/connect v0.0.0-20261211212933-81e5cf8b596c
+replace github.com/urnetwork/connect => github.com/full-bars/connect v0.0.0-20261214151008-ad46fbd3335f
 
-replace github.com/pion/sctp => github.com/full-bars/connect/sctp v0.0.0-20261211212933-81e5cf8b596c
+replace github.com/pion/sctp => github.com/full-bars/connect/sctp v0.0.0-20261214151008-ad46fbd3335f
 
 replace github.com/urnetwork/glog => ../glog
 
