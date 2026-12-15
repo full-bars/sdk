@@ -116,17 +116,70 @@ type providerPQERetiredCounts struct {
 	curves         map[string]int64
 }
 
+type providerPQEManagerEntry struct {
+	manager  providerPQECountsSource
+	baseline providerPQERetiredCounts
+}
+
 // providerPQERegistry tracks every provider encryption session manager in this
 // process. The provider accumulates handshake totals process-wide (as the
 // 3.23-fix provider does): a replacement slot's manager retires into the
 // monotonic counts below, so lifetime totals and the curve histogram do not
 // drop when a provider client is replaced. Live gauges and windowed counts are
 // summed from live managers only.
+//
+// Each live entry keeps the lifetime totals its manager already reported when
+// it was registered. Fresh managers start at zero, so this subtracts nothing;
+// if an already-retired manager were registered again, its historical totals
+// would not be counted twice while live or when it retires again.
 var providerPQERegistry = struct {
 	mu       sync.Mutex
-	managers []providerPQECountsSource
+	managers []providerPQEManagerEntry
 	retired  providerPQERetiredCounts
 }{retired: providerPQERetiredCounts{curves: map[string]int64{}}}
+
+func providerPQELifetimeCounts(counts connect.PQECounts) providerPQERetiredCounts {
+	retired := providerPQERetiredCounts{
+		pqeLifetime:    counts.PQELifetime,
+		clasLifetime:   counts.ClasLifetime,
+		attempts:       counts.Attempts,
+		established:    counts.Established,
+		tlsFailed:      counts.TLSFailed,
+		verified:       counts.Verified,
+		identityFailed: counts.IdentityFailed,
+	}
+	if 0 < len(counts.Curves) {
+		retired.curves = make(map[string]int64, len(counts.Curves))
+		for _, curve := range counts.Curves {
+			retired.curves[curve.Curve] += curve.Count
+		}
+	}
+	return retired
+}
+
+// providerPQECountsDelta returns the monotonic lifetime totals a live manager
+// added since registration.
+func providerPQECountsDelta(counts connect.PQECounts, baseline providerPQERetiredCounts) providerPQERetiredCounts {
+	delta := providerPQERetiredCounts{
+		pqeLifetime:    max(int64(0), counts.PQELifetime-baseline.pqeLifetime),
+		clasLifetime:   max(int64(0), counts.ClasLifetime-baseline.clasLifetime),
+		attempts:       max(int64(0), counts.Attempts-baseline.attempts),
+		established:    max(int64(0), counts.Established-baseline.established),
+		tlsFailed:      max(int64(0), counts.TLSFailed-baseline.tlsFailed),
+		verified:       max(int64(0), counts.Verified-baseline.verified),
+		identityFailed: max(int64(0), counts.IdentityFailed-baseline.identityFailed),
+	}
+	for _, curve := range counts.Curves {
+		count := curve.Count - baseline.curves[curve.Curve]
+		if 0 < count {
+			if delta.curves == nil {
+				delta.curves = map[string]int64{}
+			}
+			delta.curves[curve.Curve] += count
+		}
+	}
+	return delta
+}
 
 func registerProviderEncryptionManager(manager providerPQECountsSource) {
 	if manager == nil {
@@ -135,11 +188,14 @@ func registerProviderEncryptionManager(manager providerPQECountsSource) {
 	providerPQERegistry.mu.Lock()
 	defer providerPQERegistry.mu.Unlock()
 	for _, existing := range providerPQERegistry.managers {
-		if existing == manager {
+		if existing.manager == manager {
 			return
 		}
 	}
-	providerPQERegistry.managers = append(providerPQERegistry.managers, manager)
+	providerPQERegistry.managers = append(providerPQERegistry.managers, providerPQEManagerEntry{
+		manager:  manager,
+		baseline: providerPQELifetimeCounts(manager.PQECounts()),
+	})
 }
 
 func unregisterProviderEncryptionManager(manager providerPQECountsSource) {
@@ -149,12 +205,12 @@ func unregisterProviderEncryptionManager(manager providerPQECountsSource) {
 	providerPQERegistry.mu.Lock()
 	defer providerPQERegistry.mu.Unlock()
 	for index, existing := range providerPQERegistry.managers {
-		if existing == manager {
-			retireProviderPQECountsWithLock(manager.PQECounts())
-			providerPQERegistry.managers = append(
-				providerPQERegistry.managers[:index],
-				providerPQERegistry.managers[index+1:]...,
-			)
+		if existing.manager == manager {
+			retireProviderPQECountsWithLock(providerPQECountsDelta(manager.PQECounts(), existing.baseline))
+			copy(providerPQERegistry.managers[index:], providerPQERegistry.managers[index+1:])
+			lastIndex := len(providerPQERegistry.managers) - 1
+			providerPQERegistry.managers[lastIndex] = providerPQEManagerEntry{}
+			providerPQERegistry.managers = providerPQERegistry.managers[:lastIndex]
 			return
 		}
 	}
@@ -162,20 +218,20 @@ func unregisterProviderEncryptionManager(manager providerPQECountsSource) {
 
 // retireProviderPQECountsWithLock folds a departing manager's monotonic
 // lifetime counts into the retired totals. The caller holds the registry lock.
-func retireProviderPQECountsWithLock(counts connect.PQECounts) {
+func retireProviderPQECountsWithLock(delta providerPQERetiredCounts) {
 	retired := &providerPQERegistry.retired
-	retired.pqeLifetime += counts.PQELifetime
-	retired.clasLifetime += counts.ClasLifetime
-	retired.attempts += counts.Attempts
-	retired.established += counts.Established
-	retired.tlsFailed += counts.TLSFailed
-	retired.verified += counts.Verified
-	retired.identityFailed += counts.IdentityFailed
+	retired.pqeLifetime += delta.pqeLifetime
+	retired.clasLifetime += delta.clasLifetime
+	retired.attempts += delta.attempts
+	retired.established += delta.established
+	retired.tlsFailed += delta.tlsFailed
+	retired.verified += delta.verified
+	retired.identityFailed += delta.identityFailed
 	if retired.curves == nil {
 		retired.curves = map[string]int64{}
 	}
-	for _, curve := range counts.Curves {
-		retired.curves[curve.Curve] += curve.Count
+	for curve, count := range delta.curves {
+		retired.curves[curve] += count
 	}
 }
 
@@ -200,25 +256,26 @@ func providerPQETotalCounts() connect.PQECounts {
 	for curve, count := range retired.curves {
 		curveTotals[curve] += count
 	}
-	for _, manager := range providerPQERegistry.managers {
-		counts := manager.PQECounts()
+	for _, entry := range providerPQERegistry.managers {
+		counts := entry.manager.PQECounts()
+		delta := providerPQECountsDelta(counts, entry.baseline)
 		total.ActivePQE += counts.ActivePQE
 		total.ActiveClas += counts.ActiveClas
 		total.PQEHour += counts.PQEHour
 		total.PQEDay += counts.PQEDay
 		total.PQEWeek += counts.PQEWeek
-		total.PQELifetime += counts.PQELifetime
+		total.PQELifetime += delta.pqeLifetime
 		total.ClasHour += counts.ClasHour
 		total.ClasDay += counts.ClasDay
 		total.ClasWeek += counts.ClasWeek
-		total.ClasLifetime += counts.ClasLifetime
-		total.Attempts += counts.Attempts
-		total.Established += counts.Established
-		total.TLSFailed += counts.TLSFailed
-		total.Verified += counts.Verified
-		total.IdentityFailed += counts.IdentityFailed
-		for _, curve := range counts.Curves {
-			curveTotals[curve.Curve] += curve.Count
+		total.ClasLifetime += delta.clasLifetime
+		total.Attempts += delta.attempts
+		total.Established += delta.established
+		total.TLSFailed += delta.tlsFailed
+		total.Verified += delta.verified
+		total.IdentityFailed += delta.identityFailed
+		for curve, count := range delta.curves {
+			curveTotals[curve] += count
 		}
 	}
 	if 0 < len(curveTotals) {
@@ -331,6 +388,9 @@ func (self *deviceLocalProvider) providerTransportDiagnostics() *ProviderTranspo
 // returned value is never nil and is the zero value while the provider is not
 // running.
 func (self *DeviceLocal) GetProviderTransportDiagnostics() *ProviderTransportDiagnostics {
+	if self == nil {
+		return &ProviderTransportDiagnostics{}
+	}
 	self.stateLock.Lock()
 	provider := self.provider
 	closed := self.closed

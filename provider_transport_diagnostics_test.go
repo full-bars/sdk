@@ -282,7 +282,7 @@ func providerEncryptionManagerRegistered(manager providerPQECountsSource) bool {
 	providerPQERegistry.mu.Lock()
 	defer providerPQERegistry.mu.Unlock()
 	for _, existing := range providerPQERegistry.managers {
-		if existing == manager {
+		if existing.manager == manager {
 			return true
 		}
 	}
@@ -320,43 +320,103 @@ func providerCurveCount(counts connect.PQECounts, curve string) int64 {
 	return total
 }
 
+// A nil receiver answers the zero diagnostics without panicking.
+func TestProviderTransportDiagnosticsNilReceiverIsZero(t *testing.T) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			t.Fatalf("nil receiver panicked: %v", recovered)
+		}
+	}()
+	var device *DeviceLocal
+	diagnostics := device.GetProviderTransportDiagnostics()
+	if diagnostics == nil || *diagnostics != (ProviderTransportDiagnostics{}) {
+		t.Fatalf("nil receiver diagnostics = %+v, want zero", diagnostics)
+	}
+}
+
+// Removing a manager clears its slot in the registry backing array so the
+// retired manager graph is not retained.
+func TestProviderTransportDiagnosticsRegistryClearsRetiredManagerSlot(t *testing.T) {
+	managerA := &fakeProviderPQESource{}
+	managerB := &fakeProviderPQESource{}
+	registerProviderEncryptionManager(managerA)
+	t.Cleanup(func() { unregisterProviderEncryptionManager(managerA) })
+	registerProviderEncryptionManager(managerB)
+	t.Cleanup(func() { unregisterProviderEncryptionManager(managerB) })
+	unregisterProviderEncryptionManager(managerB)
+
+	providerPQERegistry.mu.Lock()
+	defer providerPQERegistry.mu.Unlock()
+	for _, existing := range providerPQERegistry.managers[:cap(providerPQERegistry.managers)] {
+		if existing.manager == managerB {
+			t.Fatal("retired manager retained in vacated registry slot")
+		}
+	}
+}
+
+// Registering the same already-retired manager again must not count its
+// historical totals twice, live or on the second retirement.
+func TestProviderTransportDiagnosticsRepeatedRetiredManagerDoesNotDoubleCount(t *testing.T) {
+	baseline := providerPQETotalCounts()
+	manager := &fakeProviderPQESource{}
+	registerProviderEncryptionManager(manager)
+	t.Cleanup(func() { unregisterProviderEncryptionManager(manager) })
+	counts := connect.PQECounts{
+		ActivePQE:      2,
+		ActiveClas:     1,
+		PQELifetime:    5,
+		ClasLifetime:   7,
+		Attempts:       9,
+		Established:    4,
+		TLSFailed:      2,
+		Verified:       6,
+		IdentityFailed: 1,
+		Curves: []connect.CurveCount{
+			{Curve: "X25519MLKEM768", Count: 6},
+		},
+	}
+	manager.counts = counts
+	unregisterProviderEncryptionManager(manager)
+	afterFirstRetire := providerPQETotalCounts()
+	expected := connect.PQECounts{
+		PQELifetime:    counts.PQELifetime,
+		ClasLifetime:   counts.ClasLifetime,
+		Attempts:       counts.Attempts,
+		Established:    counts.Established,
+		TLSFailed:      counts.TLSFailed,
+		Verified:       counts.Verified,
+		IdentityFailed: counts.IdentityFailed,
+	}
+	assertProviderPQEDelta(t, baseline, afterFirstRetire, expected)
+	if got := providerCurveCount(afterFirstRetire, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 6 {
+		t.Fatalf("X25519MLKEM768 delta = %d, want 6", got)
+	}
+
+	registerProviderEncryptionManager(manager)
+	liveAgain := providerPQETotalCounts()
+	liveExpected := expected
+	liveExpected.ActivePQE = counts.ActivePQE
+	liveExpected.ActiveClas = counts.ActiveClas
+	assertProviderPQEDelta(t, baseline, liveAgain, liveExpected)
+	if got := providerCurveCount(liveAgain, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 6 {
+		t.Fatalf("live reloaded X25519MLKEM768 delta = %d, want 6", got)
+	}
+
+	unregisterProviderEncryptionManager(manager)
+	afterSecondRetire := providerPQETotalCounts()
+	assertProviderPQEDelta(t, baseline, afterSecondRetire, expected)
+	if got := providerCurveCount(afterSecondRetire, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 6 {
+		t.Fatalf("second retirement X25519MLKEM768 delta = %d, want 6", got)
+	}
+}
+
 // PQE totals sum every live provider encryption manager, keep a retired
 // manager's lifetime counts, and never drop when a manager is retired or
 // replaced.
 func TestProviderTransportDiagnosticsPQETotalsIncludeRetiredManagers(t *testing.T) {
 	baseline := providerPQETotalCounts()
-	managerA := &fakeProviderPQESource{
-		counts: connect.PQECounts{
-			ActivePQE:      2,
-			ActiveClas:     1,
-			PQELifetime:    5,
-			ClasLifetime:   7,
-			Attempts:       9,
-			Established:    4,
-			TLSFailed:      2,
-			Verified:       6,
-			IdentityFailed: 1,
-			Curves: []connect.CurveCount{
-				{Curve: "X25519MLKEM768", Count: 6},
-				{Curve: "X25519", Count: 2},
-			},
-		},
-	}
-	managerB := &fakeProviderPQESource{
-		counts: connect.PQECounts{
-			ActivePQE:    1,
-			ActiveClas:   3,
-			PQELifetime:  3,
-			ClasLifetime: 4,
-			Attempts:     5,
-			Established:  1,
-			TLSFailed:    1,
-			Verified:     2,
-			Curves: []connect.CurveCount{
-				{Curve: "X25519MLKEM768", Count: 1},
-			},
-		},
-	}
+	managerA := &fakeProviderPQESource{}
+	managerB := &fakeProviderPQESource{}
 	registeredA := false
 	registeredB := false
 	t.Cleanup(func() {
@@ -370,6 +430,21 @@ func TestProviderTransportDiagnosticsPQETotalsIncludeRetiredManagers(t *testing.
 
 	registerProviderEncryptionManager(managerA)
 	registeredA = true
+	managerA.counts = connect.PQECounts{
+		ActivePQE:      2,
+		ActiveClas:     1,
+		PQELifetime:    5,
+		ClasLifetime:   7,
+		Attempts:       9,
+		Established:    4,
+		TLSFailed:      2,
+		Verified:       6,
+		IdentityFailed: 1,
+		Curves: []connect.CurveCount{
+			{Curve: "X25519MLKEM768", Count: 6},
+			{Curve: "X25519", Count: 2},
+		},
+	}
 	afterA := providerPQETotalCounts()
 	assertProviderPQEDelta(t, baseline, afterA, managerA.counts)
 	if got := providerCurveCount(afterA, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 6 {
@@ -440,6 +515,19 @@ func TestProviderTransportDiagnosticsPQETotalsIncludeRetiredManagers(t *testing.
 
 	registerProviderEncryptionManager(managerB)
 	registeredB = true
+	managerB.counts = connect.PQECounts{
+		ActivePQE:    1,
+		ActiveClas:   3,
+		PQELifetime:  3,
+		ClasLifetime: 4,
+		Attempts:     5,
+		Established:  1,
+		TLSFailed:    1,
+		Verified:     2,
+		Curves: []connect.CurveCount{
+			{Curve: "X25519MLKEM768", Count: 1},
+		},
+	}
 	afterB := providerPQETotalCounts()
 	totalDelta := retiredDelta
 	totalDelta.PQELifetime += managerB.counts.PQELifetime
@@ -501,8 +589,9 @@ func TestProviderTransportDiagnosticsCurveOrder(t *testing.T) {
 // without panicking, even while other managers are registered.
 func TestProviderTransportDiagnosticsStoppedProviderZero(t *testing.T) {
 	baseline := providerPQETotalCounts()
-	manager := &fakeProviderPQESource{counts: connect.PQECounts{ActivePQE: 4, PQELifetime: 8, Attempts: 3}}
+	manager := &fakeProviderPQESource{}
 	registerProviderEncryptionManager(manager)
+	manager.counts = connect.PQECounts{ActivePQE: 4, PQELifetime: 8, Attempts: 3}
 	t.Cleanup(func() { unregisterProviderEncryptionManager(manager) })
 
 	noProvider := &DeviceLocal{}
