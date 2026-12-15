@@ -1547,9 +1547,6 @@ func (self *deviceLocalProvider) Close() {
 			// no webrtc extender dial signals through a client that is closing
 			// (connect/EXTENDER.md S8); another device's client stays
 			self.networkSpace.clearExtenderWebRtcDialClient(self.client.WebRtcManager())
-			if manager := self.client.EncryptionSessionManager(); manager != nil {
-				unregisterProviderEncryptionManager(manager)
-			}
 			self.client.Close()
 		}
 		if self.localUserNat != nil {
@@ -1572,6 +1569,12 @@ func (self *deviceLocalProvider) Close() {
 			}
 			if self.client != nil {
 				_ = self.client.CloseAndWait(context.Background())
+				// Retire the PQE manager only after the client close has
+				// joined every handshake worker, so the retirement snapshot
+				// folds their final outcomes instead of losing late updates.
+				if manager := self.client.EncryptionSessionManager(); manager != nil {
+					unregisterProviderEncryptionManager(manager)
+				}
 			}
 			if self.clientOob != nil {
 				_ = self.clientOob.CloseAndWait(context.Background())

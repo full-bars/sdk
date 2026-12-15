@@ -129,8 +129,54 @@ func TestProviderTransportDiagnosticsRegistersAndRetiresManager(t *testing.T) {
 		t.Fatal("provider encryption manager was not registered")
 	}
 	device.Close()
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer closeCancel()
+	if err := device.CloseAndWait(closeCtx); err != nil {
+		t.Fatalf("device close join: %v", err)
+	}
 	if providerEncryptionManagerRegistered(manager) {
 		t.Fatal("closed provider encryption manager was not retired")
+	}
+}
+
+// A provider's PQE manager stays live until its client shutdown has joined its
+// workers, so late handshake outcomes are folded into the retired totals
+// instead of being lost after an early retirement snapshot.
+func TestProviderTransportDiagnosticsManagerRetiresAfterClientJoin(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	device, _ := testing_newBlockDevice(ctx, t, true)
+	defer device.Close()
+	device.stateLock.Lock()
+	provider := device.provider
+	device.stateLock.Unlock()
+	if provider == nil || provider.client == nil {
+		t.Fatal("device with AllowProvider has no provider client")
+	}
+	manager := provider.client.EncryptionSessionManager()
+	if manager == nil {
+		t.Fatal("provider client has no encryption session manager")
+	}
+	if !providerEncryptionManagerRegistered(manager) {
+		t.Fatal("provider encryption manager was not registered")
+	}
+
+	// Hold the provider close join open. The synchronous close path has
+	// initiated client shutdown, but its workers are not joined yet.
+	provider.migrationWorkers.Add(1)
+	device.Close()
+	if !providerEncryptionManagerRegistered(manager) {
+		t.Error("provider encryption manager retired before the client close join")
+	}
+	provider.migrationWorkers.Done()
+
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer closeCancel()
+	if err := device.CloseAndWait(closeCtx); err != nil {
+		t.Fatalf("device close join: %v", err)
+	}
+	if providerEncryptionManagerRegistered(manager) {
+		t.Fatal("provider encryption manager still registered after the client close join")
 	}
 }
 
