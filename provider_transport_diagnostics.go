@@ -4,6 +4,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"weak"
 
 	"github.com/urnetwork/connect"
 )
@@ -121,6 +122,12 @@ type providerPQEManagerEntry struct {
 	baseline providerPQERetiredCounts
 }
 
+// providerPQERetiredManagerLimit bounds the retired-manager baseline history.
+// Production managers are tracked weakly, so the history does not retain a
+// retired provider client. Other implementations (test fakes) are tracked
+// strongly up to this limit.
+const providerPQERetiredManagerLimit = 16
+
 // providerPQERegistry tracks every provider encryption session manager in this
 // process. The provider accumulates handshake totals process-wide (as the
 // 3.23-fix provider does): a replacement slot's manager retires into the
@@ -128,15 +135,22 @@ type providerPQEManagerEntry struct {
 // drop when a provider client is replaced. Live gauges and windowed counts are
 // summed from live managers only.
 //
-// Each live entry keeps the lifetime totals its manager already reported when
-// it was registered. Fresh managers start at zero, so this subtracts nothing;
-// if an already-retired manager were registered again, its historical totals
-// would not be counted twice while live or when it retires again.
+// A first registration contributes the manager's existing lifetime totals.
+// A manager registered again after retirement starts from the totals folded
+// into the retired counts when it retired, so updates between registrations
+// are kept and the retired totals are never counted twice.
 var providerPQERegistry = struct {
-	mu       sync.Mutex
-	managers []providerPQEManagerEntry
-	retired  providerPQERetiredCounts
-}{retired: providerPQERetiredCounts{curves: map[string]int64{}}}
+	mu                sync.Mutex
+	managers          []providerPQEManagerEntry
+	retired           providerPQERetiredCounts
+	retiredManagers   map[weak.Pointer[connect.EncryptionSessionManager]]providerPQERetiredCounts
+	retiredOther      map[providerPQECountsSource]providerPQERetiredCounts
+	retiredOtherOrder []providerPQECountsSource
+}{
+	retired:         providerPQERetiredCounts{curves: map[string]int64{}},
+	retiredManagers: map[weak.Pointer[connect.EncryptionSessionManager]]providerPQERetiredCounts{},
+	retiredOther:    map[providerPQECountsSource]providerPQERetiredCounts{},
+}
 
 func providerPQELifetimeCounts(counts connect.PQECounts) providerPQERetiredCounts {
 	retired := providerPQERetiredCounts{
@@ -181,6 +195,71 @@ func providerPQECountsDelta(counts connect.PQECounts, baseline providerPQERetire
 	return delta
 }
 
+// takeProviderPQERetiredBaselineWithLock returns and removes the retired
+// baseline for a manager registered again after retirement. The caller holds
+// the registry lock.
+func takeProviderPQERetiredBaselineWithLock(manager providerPQECountsSource) (providerPQERetiredCounts, bool) {
+	if connectManager, ok := manager.(*connect.EncryptionSessionManager); ok {
+		key := weak.Make(connectManager)
+		baseline, found := providerPQERegistry.retiredManagers[key]
+		if found {
+			delete(providerPQERegistry.retiredManagers, key)
+		}
+		return baseline, found
+	}
+	baseline, found := providerPQERegistry.retiredOther[manager]
+	if !found {
+		return baseline, false
+	}
+	delete(providerPQERegistry.retiredOther, manager)
+	for index, existing := range providerPQERegistry.retiredOtherOrder {
+		if existing == manager {
+			copy(providerPQERegistry.retiredOtherOrder[index:], providerPQERegistry.retiredOtherOrder[index+1:])
+			lastIndex := len(providerPQERegistry.retiredOtherOrder) - 1
+			providerPQERegistry.retiredOtherOrder[lastIndex] = nil
+			providerPQERegistry.retiredOtherOrder = providerPQERegistry.retiredOtherOrder[:lastIndex]
+			break
+		}
+	}
+	return baseline, true
+}
+
+// recordProviderPQERetiredBaselineWithLock stores the lifetime counts folded
+// into the retired totals when a manager retires, so a later registration of
+// the same manager does not count them twice. The caller holds the registry
+// lock.
+func recordProviderPQERetiredBaselineWithLock(manager providerPQECountsSource, baseline providerPQERetiredCounts) {
+	if connectManager, ok := manager.(*connect.EncryptionSessionManager); ok {
+		if providerPQERetiredManagerLimit <= len(providerPQERegistry.retiredManagers) {
+			for key := range providerPQERegistry.retiredManagers {
+				if key.Value() == nil {
+					delete(providerPQERegistry.retiredManagers, key)
+				}
+			}
+			if providerPQERetiredManagerLimit <= len(providerPQERegistry.retiredManagers) {
+				for key := range providerPQERegistry.retiredManagers {
+					delete(providerPQERegistry.retiredManagers, key)
+					break
+				}
+			}
+		}
+		providerPQERegistry.retiredManagers[weak.Make(connectManager)] = baseline
+		return
+	}
+	if _, exists := providerPQERegistry.retiredOther[manager]; !exists {
+		if providerPQERetiredManagerLimit <= len(providerPQERegistry.retiredOtherOrder) {
+			oldest := providerPQERegistry.retiredOtherOrder[0]
+			delete(providerPQERegistry.retiredOther, oldest)
+			copy(providerPQERegistry.retiredOtherOrder, providerPQERegistry.retiredOtherOrder[1:])
+			lastIndex := len(providerPQERegistry.retiredOtherOrder) - 1
+			providerPQERegistry.retiredOtherOrder[lastIndex] = nil
+			providerPQERegistry.retiredOtherOrder = providerPQERegistry.retiredOtherOrder[:lastIndex]
+		}
+		providerPQERegistry.retiredOtherOrder = append(providerPQERegistry.retiredOtherOrder, manager)
+	}
+	providerPQERegistry.retiredOther[manager] = baseline
+}
+
 func registerProviderEncryptionManager(manager providerPQECountsSource) {
 	if manager == nil {
 		return
@@ -192,9 +271,10 @@ func registerProviderEncryptionManager(manager providerPQECountsSource) {
 			return
 		}
 	}
+	baseline, _ := takeProviderPQERetiredBaselineWithLock(manager)
 	providerPQERegistry.managers = append(providerPQERegistry.managers, providerPQEManagerEntry{
 		manager:  manager,
-		baseline: providerPQELifetimeCounts(manager.PQECounts()),
+		baseline: baseline,
 	})
 }
 
@@ -206,7 +286,9 @@ func unregisterProviderEncryptionManager(manager providerPQECountsSource) {
 	defer providerPQERegistry.mu.Unlock()
 	for index, existing := range providerPQERegistry.managers {
 		if existing.manager == manager {
-			retireProviderPQECountsWithLock(providerPQECountsDelta(manager.PQECounts(), existing.baseline))
+			counts := manager.PQECounts()
+			retireProviderPQECountsWithLock(providerPQECountsDelta(counts, existing.baseline))
+			recordProviderPQERetiredBaselineWithLock(manager, providerPQELifetimeCounts(counts))
 			copy(providerPQERegistry.managers[index:], providerPQERegistry.managers[index+1:])
 			lastIndex := len(providerPQERegistry.managers) - 1
 			providerPQERegistry.managers[lastIndex] = providerPQEManagerEntry{}

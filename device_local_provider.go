@@ -231,6 +231,10 @@ type deviceLocalProvider struct {
 	joinOnce              sync.Once
 	closeDoneOnce         sync.Once
 	closeDone             chan struct{}
+	// bound on waiting for the provider close join before the PQE manager is
+	// retired with the counts read at that moment. Non-positive uses the
+	// default. Set before Close by tests.
+	pqeRetirementTimeout time.Duration
 
 	// the provider client's own transfer budget pair, when sized from the
 	// provider share of the device memory target (see
@@ -1493,6 +1497,8 @@ func (self *deviceLocalProvider) SetByJwt(byJwt string) {
 	self.platformTransport.SetAuth(auth)
 }
 
+const providerPQERetirementTimeout = 30 * time.Second
+
 func closeMigratablePlatformTransportAndWait(transport migratablePlatformTransport) {
 	if transport == nil {
 		return
@@ -1555,6 +1561,41 @@ func (self *deviceLocalProvider) Close() {
 	})
 	self.joinOnce.Do(func() {
 		go func() {
+			var manager providerPQECountsSource
+			if self.client != nil {
+				if clientManager := self.client.EncryptionSessionManager(); clientManager != nil {
+					manager = clientManager
+				}
+			}
+			var retireManagerOnce sync.Once
+			retireManager := func() {
+				retireManagerOnce.Do(func() {
+					if manager != nil {
+						unregisterProviderEncryptionManager(manager)
+					}
+				})
+			}
+			if manager != nil {
+				timeout := self.pqeRetirementTimeout
+				if timeout <= 0 {
+					timeout = providerPQERetirementTimeout
+				}
+				retirementTimer := time.AfterFunc(timeout, func() {
+					retired := false
+					retireManagerOnce.Do(func() {
+						unregisterProviderEncryptionManager(manager)
+						retired = true
+					})
+					if retired {
+						log := connect.DefaultLogger()
+						if self.networkSpace != nil {
+							log = self.networkSpace.logger()
+						}
+						log.Infof("[provider] pqe manager retired after the close join wait reached %s\n", timeout)
+					}
+				})
+				defer retirementTimer.Stop()
+			}
 			self.migrationWorkers.Wait()
 			self.stateLock.Lock()
 			platformTransport := self.platformTransport
@@ -1569,12 +1610,11 @@ func (self *deviceLocalProvider) Close() {
 			}
 			if self.client != nil {
 				_ = self.client.CloseAndWait(context.Background())
-				// Retire the PQE manager only after the client close has
-				// joined every handshake worker, so the retirement snapshot
-				// folds their final outcomes instead of losing late updates.
-				if manager := self.client.EncryptionSessionManager(); manager != nil {
-					unregisterProviderEncryptionManager(manager)
-				}
+				// Retire the PQE manager after the client close has joined
+				// every handshake worker, so the retirement snapshot folds
+				// their final outcomes instead of losing late updates. A join
+				// that never returns is bounded by the retirement timer above.
+				retireManager()
 			}
 			if self.clientOob != nil {
 				_ = self.clientOob.CloseAndWait(context.Background())

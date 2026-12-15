@@ -410,6 +410,157 @@ func TestProviderTransportDiagnosticsRepeatedRetiredManagerDoesNotDoubleCount(t 
 	}
 }
 
+// A manager that already has lifetime counts when it is first registered
+// contributes those counts, and a manager re-registered after retirement adds
+// only the counts it gained while it was unregistered.
+func TestProviderTransportDiagnosticsFirstRegistrationKeepsCounts(t *testing.T) {
+	baseline := providerPQETotalCounts()
+	manager := &fakeProviderPQESource{
+		counts: connect.PQECounts{
+			PQELifetime:    2,
+			ClasLifetime:   1,
+			Attempts:       3,
+			Established:    2,
+			TLSFailed:      1,
+			Verified:       1,
+			IdentityFailed: 0,
+			Curves: []connect.CurveCount{
+				{Curve: "X25519MLKEM768", Count: 2},
+			},
+		},
+	}
+	t.Cleanup(func() { unregisterProviderEncryptionManager(manager) })
+
+	registerProviderEncryptionManager(manager)
+	afterFirstRegister := providerPQETotalCounts()
+	firstExpected := connect.PQECounts{
+		PQELifetime:    2,
+		ClasLifetime:   1,
+		Attempts:       3,
+		Established:    2,
+		TLSFailed:      1,
+		Verified:       1,
+		IdentityFailed: 0,
+	}
+	assertProviderPQEDelta(t, baseline, afterFirstRegister, firstExpected)
+	if got := providerCurveCount(afterFirstRegister, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 2 {
+		t.Fatalf("first registration X25519MLKEM768 delta = %d, want 2", got)
+	}
+
+	manager.counts.Attempts = 5
+	manager.counts.Curves[0].Count = 3
+	afterLive := providerPQETotalCounts()
+	liveExpected := firstExpected
+	liveExpected.Attempts = 5
+	assertProviderPQEDelta(t, baseline, afterLive, liveExpected)
+	if got := providerCurveCount(afterLive, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 3 {
+		t.Fatalf("live X25519MLKEM768 delta = %d, want 3", got)
+	}
+
+	unregisterProviderEncryptionManager(manager)
+	afterRetire := providerPQETotalCounts()
+	assertProviderPQEDelta(t, baseline, afterRetire, liveExpected)
+
+	// Counts gained while retired must survive the re-registration.
+	manager.counts.Attempts = 8
+	manager.counts.Curves[0].Count = 5
+	registerProviderEncryptionManager(manager)
+	afterReregister := providerPQETotalCounts()
+	reregisterExpected := liveExpected
+	reregisterExpected.Attempts = 8
+	assertProviderPQEDelta(t, baseline, afterReregister, reregisterExpected)
+	if got := providerCurveCount(afterReregister, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 5 {
+		t.Fatalf("re-registered X25519MLKEM768 delta = %d, want 5", got)
+	}
+}
+
+// A second unregister of an already-retired manager is a no-op even when its
+// counters advanced in the meantime, as after a late close join.
+func TestProviderTransportDiagnosticsRepeatedUnregisterDoesNotDoubleCount(t *testing.T) {
+	baseline := providerPQETotalCounts()
+	manager := &fakeProviderPQESource{
+		counts: connect.PQECounts{
+			Attempts: 4,
+			Curves: []connect.CurveCount{
+				{Curve: "X25519MLKEM768", Count: 4},
+			},
+		},
+	}
+	registerProviderEncryptionManager(manager)
+	t.Cleanup(func() { unregisterProviderEncryptionManager(manager) })
+	unregisterProviderEncryptionManager(manager)
+	afterRetire := providerPQETotalCounts()
+	expected := connect.PQECounts{Attempts: 4}
+	assertProviderPQEDelta(t, baseline, afterRetire, expected)
+
+	manager.counts = connect.PQECounts{
+		Attempts: 7,
+		Curves: []connect.CurveCount{
+			{Curve: "X25519MLKEM768", Count: 7},
+		},
+	}
+	unregisterProviderEncryptionManager(manager)
+	afterLate := providerPQETotalCounts()
+	assertProviderPQEDelta(t, baseline, afterLate, expected)
+	if got := providerCurveCount(afterLate, "X25519MLKEM768") - providerCurveCount(baseline, "X25519MLKEM768"); got != 4 {
+		t.Fatalf("late unregister X25519MLKEM768 delta = %d, want 4", got)
+	}
+}
+
+// A close join that never returns still retires the manager after a bounded
+// wait, and a later join completion does not retire it a second time.
+func TestProviderTransportDiagnosticsManagerRetiresWhenCloseJoinStalls(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	device, _ := testing_newBlockDevice(ctx, t, true)
+	defer device.Close()
+	device.stateLock.Lock()
+	provider := device.provider
+	device.stateLock.Unlock()
+	if provider == nil || provider.client == nil {
+		t.Fatal("device with AllowProvider has no provider client")
+	}
+	manager := provider.client.EncryptionSessionManager()
+	if manager == nil {
+		t.Fatal("provider client has no encryption session manager")
+	}
+	if !providerEncryptionManagerRegistered(manager) {
+		t.Fatal("provider encryption manager was not registered")
+	}
+
+	provider.migrationWorkers.Add(1)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			provider.migrationWorkers.Done()
+		}
+	}
+	defer release()
+	provider.pqeRetirementTimeout = 200 * time.Millisecond
+	device.Close()
+	if !providerEncryptionManagerRegistered(manager) {
+		t.Fatal("provider encryption manager retired before the wait bound")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for providerEncryptionManagerRegistered(manager) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if providerEncryptionManagerRegistered(manager) {
+		t.Fatal("provider encryption manager stayed registered past the retirement wait bound")
+	}
+	release()
+
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer closeCancel()
+	if err := device.CloseAndWait(closeCtx); err != nil {
+		t.Fatalf("device close join: %v", err)
+	}
+	if providerEncryptionManagerRegistered(manager) {
+		t.Fatal("provider encryption manager registered after the close join")
+	}
+}
+
 // PQE totals sum every live provider encryption manager, keep a retired
 // manager's lifetime counts, and never drop when a manager is retired or
 // replaced.
