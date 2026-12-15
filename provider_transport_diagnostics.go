@@ -22,8 +22,8 @@ type ProviderH1ConnectionSnapshot struct {
 // ProviderH1UpgradeObservation reports one H1 carrier's HTTP upgrade attempts,
 // failures and the class of its last failure.
 type ProviderH1UpgradeObservation struct {
-	Attempts       uint64
-	Failures       uint64
+	Attempts       int64
+	Failures       int64
 	LastErrorClass string
 }
 
@@ -90,12 +90,13 @@ type ProviderPQECounts struct {
 
 // ProviderTransportDiagnostics is the provider carrier's live read-only
 // diagnostics: the H1 connection snapshot, both H1 upgrade observations and the
-// provider process's PQE counts.
+// provider process's PQE counts. The snapshot pointers are non-nil while the
+// provider runs; the zero value returned when it does not run has nil fields.
 type ProviderTransportDiagnostics struct {
-	H1Connections      ProviderH1ConnectionSnapshot
-	H1WebSocketUpgrade ProviderH1UpgradeObservation
-	H1PlusUpgrade      ProviderH1UpgradeObservation
-	PQE                ProviderPQECounts
+	H1Connections      *ProviderH1ConnectionSnapshot
+	H1WebSocketUpgrade *ProviderH1UpgradeObservation
+	H1PlusUpgrade      *ProviderH1UpgradeObservation
+	PQE                *ProviderPQECounts
 }
 
 // providerPQECountsSource is one provider encryption session manager. The
@@ -266,24 +267,24 @@ func newProviderTransportDiagnostics(
 	pqe connect.PQECounts,
 ) *ProviderTransportDiagnostics {
 	return &ProviderTransportDiagnostics{
-		H1Connections: ProviderH1ConnectionSnapshot{
+		H1Connections: &ProviderH1ConnectionSnapshot{
 			WebSocketConnectionCount: connections.WebSocketConnectionCount,
 			H1PlusConnectionCount:    connections.H1PlusConnectionCount,
 			WebSocketOldestUnixMilli: unixMilliOrZero(connections.WebSocketOldest),
 			H1PlusOldestUnixMilli:    unixMilliOrZero(connections.H1PlusOldest),
 			NextRetryUnixMilli:       unixMilliOrZero(connections.NextRetry),
 		},
-		H1WebSocketUpgrade: ProviderH1UpgradeObservation{
-			Attempts:       webSocketUpgrade.Attempts,
-			Failures:       webSocketUpgrade.Failures,
+		H1WebSocketUpgrade: &ProviderH1UpgradeObservation{
+			Attempts:       int64(webSocketUpgrade.Attempts),
+			Failures:       int64(webSocketUpgrade.Failures),
 			LastErrorClass: webSocketUpgrade.LastErrorClass,
 		},
-		H1PlusUpgrade: ProviderH1UpgradeObservation{
-			Attempts:       h1PlusUpgrade.Attempts,
-			Failures:       h1PlusUpgrade.Failures,
+		H1PlusUpgrade: &ProviderH1UpgradeObservation{
+			Attempts:       int64(h1PlusUpgrade.Attempts),
+			Failures:       int64(h1PlusUpgrade.Failures),
 			LastErrorClass: h1PlusUpgrade.LastErrorClass,
 		},
-		PQE: ProviderPQECounts{
+		PQE: &ProviderPQECounts{
 			ActivePQE:      pqe.ActivePQE,
 			ActiveClas:     pqe.ActiveClas,
 			PQELifetime:    pqe.PQELifetime,

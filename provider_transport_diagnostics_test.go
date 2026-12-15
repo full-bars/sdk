@@ -2,11 +2,63 @@ package sdk
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/urnetwork/connect"
 )
+
+// gomobile's gobind binds only basic types except uint, uint16, uint32,
+// uint64 and uintptr, byte slices and pointers to named package types as
+// exported struct fields. The accessor's snapshot types must use only those
+// forms, or gobind skips the fields and mobile hosts lose the values.
+func TestProviderTransportDiagnosticsGomobileSupportedFields(t *testing.T) {
+	pkgPath := reflect.TypeOf(ProviderTransportDiagnostics{}).PkgPath()
+	var supportedType func(reflect.Type) bool
+	supportedType = func(candidate reflect.Type) bool {
+		switch candidate.Kind() {
+		case reflect.Bool, reflect.Int, reflect.Int8, reflect.Uint8, reflect.Int16, reflect.Int32,
+			reflect.Int64, reflect.Float32, reflect.Float64, reflect.String:
+			return true
+		case reflect.Slice:
+			return candidate.Elem().Kind() == reflect.Uint8
+		case reflect.Pointer:
+			element := candidate.Elem()
+			return element.Kind() == reflect.Struct && element.Name() != "" && element.PkgPath() == pkgPath
+		}
+		return false
+	}
+	seen := map[reflect.Type]bool{}
+	var check func(reflect.Type)
+	check = func(candidate reflect.Type) {
+		if seen[candidate] {
+			return
+		}
+		seen[candidate] = true
+		for index := 0; index < candidate.NumField(); index++ {
+			field := candidate.Field(index)
+			if field.PkgPath != "" {
+				continue
+			}
+			if !supportedType(field.Type) {
+				t.Errorf("%s.%s type %s is not gomobile-safe", candidate.Name(), field.Name, field.Type)
+			}
+			switch {
+			case field.Type.Kind() == reflect.Struct:
+				check(field.Type)
+			case field.Type.Kind() == reflect.Pointer && field.Type.Elem().Kind() == reflect.Struct:
+				check(field.Type.Elem())
+			}
+		}
+	}
+	for _, candidate := range []reflect.Type{
+		reflect.TypeOf(ProviderTransportDiagnostics{}),
+		reflect.TypeOf(ProviderPQECurve{}),
+	} {
+		check(candidate)
+	}
+}
 
 // The provider's H1 stats collectors are installed on the platform transport
 // settings the provider builds, and the provider accessor reads them.
@@ -138,10 +190,16 @@ func TestProviderTransportDiagnosticsCarriesH1AgesAndRetry(t *testing.T) {
 			H1PlusOldest:             h1PlusOldest,
 			NextRetry:                nextRetry,
 		},
-		connect.H1UpgradeObservation{Attempts: 4, Failures: 1, LastErrorClass: "tls"},
+		connect.H1UpgradeObservation{Attempts: 1 << 40, Failures: 1 << 39, LastErrorClass: "tls"},
 		connect.H1UpgradeObservation{Attempts: 5, Failures: 2, LastErrorClass: "timeout"},
 		connect.PQECounts{},
 	)
+	if diagnostics.H1Connections == nil ||
+		diagnostics.H1WebSocketUpgrade == nil ||
+		diagnostics.H1PlusUpgrade == nil ||
+		diagnostics.PQE == nil {
+		t.Fatalf("running diagnostics = %+v, want non-nil snapshots", diagnostics)
+	}
 	connections := diagnostics.H1Connections
 	if connections.WebSocketConnectionCount != 3 ||
 		connections.H1PlusConnectionCount != 2 ||
@@ -150,11 +208,11 @@ func TestProviderTransportDiagnosticsCarriesH1AgesAndRetry(t *testing.T) {
 		connections.NextRetryUnixMilli != nextRetry.UnixMilli() {
 		t.Fatalf("H1 connections = %+v", connections)
 	}
-	if diagnostics.H1WebSocketUpgrade != (ProviderH1UpgradeObservation{Attempts: 4, Failures: 1, LastErrorClass: "tls"}) {
-		t.Fatalf("H1 WebSocket upgrade = %+v", diagnostics.H1WebSocketUpgrade)
+	if *diagnostics.H1WebSocketUpgrade != (ProviderH1UpgradeObservation{Attempts: 1 << 40, Failures: 1 << 39, LastErrorClass: "tls"}) {
+		t.Fatalf("H1 WebSocket upgrade = %+v", *diagnostics.H1WebSocketUpgrade)
 	}
-	if diagnostics.H1PlusUpgrade != (ProviderH1UpgradeObservation{Attempts: 5, Failures: 2, LastErrorClass: "timeout"}) {
-		t.Fatalf("H1 plus upgrade = %+v", diagnostics.H1PlusUpgrade)
+	if *diagnostics.H1PlusUpgrade != (ProviderH1UpgradeObservation{Attempts: 5, Failures: 2, LastErrorClass: "timeout"}) {
+		t.Fatalf("H1 plus upgrade = %+v", *diagnostics.H1PlusUpgrade)
 	}
 
 	zero := newProviderTransportDiagnostics(
@@ -404,8 +462,13 @@ func TestProviderTransportDiagnosticsStoppedProviderZero(t *testing.T) {
 	noProvider := &DeviceLocal{}
 	if diagnostics := noProvider.GetProviderTransportDiagnostics(); *diagnostics != (ProviderTransportDiagnostics{}) {
 		t.Fatalf("no-provider diagnostics = %+v, want zero", *diagnostics)
-	} else if diagnostics.PQE.Curves.Len() != 0 || diagnostics.PQE.Curves.Get(0) != nil {
-		t.Fatalf("zero diagnostics curves = %v, want an empty list", diagnostics.PQE.Curves)
+	} else if diagnostics.H1Connections != nil || diagnostics.H1WebSocketUpgrade != nil ||
+		diagnostics.H1PlusUpgrade != nil || diagnostics.PQE != nil {
+		t.Fatalf("zero diagnostics snapshots = %+v, want nil fields", diagnostics)
+	}
+	var nilCurves *ProviderPQECurveList
+	if nilCurves.Len() != 0 || nilCurves.Get(0) != nil {
+		t.Fatalf("nil diagnostics curves = %v, want an empty list", nilCurves)
 	}
 
 	provider := &deviceLocalProvider{}
