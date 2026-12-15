@@ -1012,10 +1012,18 @@ type NetworkCreateResultError struct {
 	Message string `json:"message"`
 }
 
+// One call is one operation: a request whose answer is lost is retried with
+// the call's idempotency key, and is answered with the network the first
+// request created, its token and a seedphrase sign-up's phrase included,
+// rather than making a second network for a seedphrase sign-up, which loses
+// the first phrase with its answer, or refusing any other sign-up's retry with
+// a 409. A user who tries again calls again, with a new key.
 func (self *Api) NetworkCreate(networkCreate *NetworkCreateArgs, callback NetworkCreateCallback) {
 	networkCreate = networkCreateArgsWithNormalAcquisition(self.networkCreateArgsWithMailLocale(networkCreate))
 	runAsyncApiRequest[*NetworkCreateResult](callback, func(callback connect.ApiCallback[*NetworkCreateResult]) {
-		httpPostRaw := sessionLimitRefusalHttpPostRaw(self.getHttpPostRaw())
+		// the key sits under the refusal readers, so it sees the transport's
+		// own outcome
+		httpPostRaw := sessionLimitRefusalHttpPostRaw(connect.NewIdempotentOperation(self.idempotentOperationSettings).HttpPostRaw(self.getHttpPostRaw()))
 		if networkCreate != nil && networkCreate.ResultErrors {
 			// a coded refusal keeps its 401, with the result as the body
 			httpPostRaw = codedRefusalResult(httpPostRaw)
@@ -1156,6 +1164,10 @@ type AuthNetworkClientError struct {
 	// asked for and none can be set right now; nothing was created and neither
 	// the cap nor the creation rate was spent
 	WgPresharedKeyUnavailable bool `json:"wg_preshared_key_unavailable,omitempty"`
+	// an OpenVPN proxy (ProxyConfig.EnableOpenVpn) was asked for and no proxy
+	// host serves OpenVPN right now; nothing was created and neither the cap
+	// nor the creation rate was spent: try again in a few minutes
+	OpenVpnUnavailable bool `json:"openvpn_unavailable,omitempty"`
 	// SessionErrorCodeLimitReached: the network holds its cap of active
 	// sessions and the new client's session would go over it
 	// (api_session_limit.go); else empty
@@ -1309,8 +1321,9 @@ type NetworkClientInfo struct {
 	Exit        *ProxyExit                   `json:"exit,omitempty"`
 	Connections *NetworkClientConnectionList `json:"connections"`
 	// ProFeatures are the Pro-only features the hosted proxy holds
-	// credentials for (ProFeatureSocksProxy, ProFeatureWireguardProxy), in
-	// the /network/proxies listing; nil otherwise
+	// credentials for (ProFeatureSocksProxy, ProFeatureWireguardProxy), and
+	// ProFeatureOpenVpnProxy when it connected over OpenVPN in the last 14
+	// days, in the /network/proxies listing; nil otherwise
 	ProFeatures *StringList `json:"pro_features,omitempty"`
 }
 
@@ -1334,6 +1347,49 @@ type ProxyClient struct {
 	ApiPort        int    `json:"api_port"`
 
 	WgConfig *WgConfig `json:"wg_config"`
+	// OpenVpnProfiles are the proxy's live OpenVPN profiles, the current one
+	// first, with their public fields only, in the /network/proxies listing;
+	// nil for a proxy without OpenVPN. To download a profile again, make a new
+	// one (Api.CreateProxyOpenVpnProfile).
+	OpenVpnProfiles *OpenVpnProfileList `json:"openvpn_profiles,omitempty"`
+}
+
+// `model.OpenVpnProfile`: an OpenVPN profile of a hosted proxy. The answer that
+// makes it (Api.CreateProxyOpenVpnProfile, or a create with
+// ProxyConfig.EnableOpenVpn) holds every field, and only that answer: the
+// server keeps neither its private key nor its tls-crypt-v2 key. The
+// /network/proxies listing holds the public fields, ProfileId to ExpireTime.
+type OpenVpnProfile struct {
+	// ProfileId is also the client certificate's common name, and in the
+	// file's first line
+	ProfileId *Id `json:"profile_id"`
+	// ServerName is the proxy host's DNS name, the `remote` of the file
+	ServerName string `json:"server_name"`
+	// Port is the proxy's OpenVPN port; the same number serves UDP and TCP
+	Port int `json:"port"`
+	// Transport is the one transport the file uses (OpenVpnTransport*)
+	Transport  string `json:"transport"`
+	CreateTime *Time  `json:"create_time"`
+	// ExpireTime is when a replaced profile stops working; nil on the current
+	// one
+	ExpireTime *Time `json:"expire_time,omitempty"`
+	// Ovpn is the whole `.ovpn` file, which stock OpenVPN clients import as it
+	// is. A suggested file name is `urnetwork-<first 8 characters of
+	// ProfileId>.ovpn`.
+	Ovpn string `json:"ovpn,omitempty"`
+	// The file's parts in PEM, for router UIs that ask for the CA, the
+	// certificate, the key and the tls-crypt-v2 key in fields of their own.
+	// ClientKey and TlsCryptV2Key are secret.
+	CaCert        string `json:"ca_cert,omitempty"`
+	ClientCert    string `json:"client_cert,omitempty"`
+	ClientKey     string `json:"client_key,omitempty"`
+	TlsCryptV2Key string `json:"tls_crypt_v2_key,omitempty"`
+	// The file's locked settings, for the same router UIs: the server
+	// certificate's name (`urnetwork-openvpn`), the only data cipher
+	// (`AES-256-GCM`) and the only TLS version (`1.3`)
+	VerifyX509Name string `json:"verify_x509_name,omitempty"`
+	DataCipher     string `json:"data_cipher,omitempty"`
+	TlsVersionMin  string `json:"tls_version_min,omitempty"`
 }
 
 // `model.WgConfig`: the WireGuard leg of a hosted proxy, nil when the plan
@@ -2686,6 +2742,11 @@ type AccountPreferencesSetError struct {
 
 type AccountPreferencesSetCallback connect.ApiCallback[*AccountPreferencesSetResult]
 
+// One call is one operation: a request whose answer is lost is retried with
+// the call's idempotency key, and is answered with the preferences the first
+// request set, rather than ProductUpdatesEmailErrorRateLimited once it mailed
+// the address's confirmation. A user who changes them again calls again, with
+// a new key.
 func (self *Api) AccountPreferencesUpdate(
 	accountPreferences *AccountPreferencesSetArgs,
 	callback AccountPreferencesSetCallback,
@@ -2693,7 +2754,7 @@ func (self *Api) AccountPreferencesUpdate(
 	go connect.HandleError(func() {
 		connect.HttpPostWithRawFunction(
 			self.ctx,
-			self.getHttpPostRaw(),
+			connect.NewIdempotentOperation(self.idempotentOperationSettings).HttpPostRaw(self.getHttpPostRaw()),
 			fmt.Sprintf("%s/preferences/set-preferences", self.apiUrl),
 			accountPreferences,
 			self.GetByJwt(),
@@ -3590,6 +3651,12 @@ type ReliabilityWindow struct {
 	ClientCounts       *IntList               `json:"client_counts"`
 	TotalClientCounts  *IntList               `json:"total_client_counts"`
 	CountryMultipliers *CountryMultiplierList `json:"country_multipliers"`
+	// per bucket, as the lists above: true where no network had data, a
+	// network-wide event that counts against no one. The server fills such a
+	// bucket in the lists above from a neighbouring one and leaves it out of
+	// the mean. An older server sends none, and a missing flag is false.
+	// ReliabilityChartOf draws it as a gap
+	Excused *BoolList `json:"excused"`
 
 	// as the api answers the window: later whenever the window changes, its
 	// lists alone included (snapshot_versions.go)
@@ -3866,6 +3933,14 @@ type SolanaPaymentIntentArgs struct {
 	// the store's storefront country, when the app knows it; else the server
 	// resolves the regional tier from the Stripe billing country or the ip
 	StorefrontCountry string `json:"storefront_country,omitempty"`
+	// true only from a UI that shows the buyer the payment's refund code
+	// (SolanaPaymentIntentResult.RefundCode) and asks them to keep it: the
+	// server then makes one, and unlinks the payment from the network once it
+	// is credited and final on its chain, after which only that code claims a
+	// refund. Leave it false anywhere the code is not displayed; the payment
+	// then stays linked for 30 days, as before refund codes. The sdk never
+	// sets it on its own.
+	ShowsRefundCode bool `json:"shows_refund_code,omitempty"`
 }
 
 type SolanaPaymentIntentResult struct {
@@ -3888,6 +3963,11 @@ type SolanaPaymentIntentResult struct {
 	// rotated before. Empty from a server that predates these fields.
 	Recipient    string `json:"recipient,omitempty"`
 	SplTokenMint string `json:"spl_token_mint,omitempty"`
+	// the payment's refund code ("REFUND-XXXX-..."), for an intent made with
+	// ShowsRefundCode: show it with the payment and keep it with the receipt.
+	// The server does not show it again once the payment is credited, and
+	// keeps only its keyed hash once it is final. "" for any other intent
+	RefundCode string `json:"refund_code,omitempty"`
 }
 
 // Stable codes for a refused checkout, payment intent or card payment (the
@@ -4691,6 +4771,150 @@ func (self *Api) CreateProxyWgConfigSync(args *CreateProxyWgConfigArgs) (*Create
 		self.GetByJwt(),
 		&CreateProxyWgConfigResult{},
 		connect.NewNoopApiCallback[*CreateProxyWgConfigResult](),
+	)
+}
+
+/**
+ * Make a proxy a new OpenVPN profile
+ */
+
+type CreateProxyOpenVpnProfileArgs struct {
+	// ClientId is the proxy's client
+	ClientId *Id `json:"client_id"`
+	// Transport is the one transport the new profile carries
+	// (OpenVpnTransport*). Empty keeps the transport of the profile used until
+	// now, or "udp" when there is none. A new profile is how a user switches
+	// between UDP and TCP.
+	Transport string `json:"transport,omitempty"`
+	// RevokePrevious ends the profile used until now at once, instead of after
+	// 30 days: for a lost device or a leaked file
+	RevokePrevious bool `json:"revoke_previous,omitempty"`
+}
+
+type CreateProxyOpenVpnProfileResult struct {
+	// OpenVpnProfile is the new profile, with every field. Only this answer
+	// holds it: save it now.
+	OpenVpnProfile *OpenVpnProfile `json:"openvpn_profile,omitempty"`
+	// PreviousExpireTime is when the profile used until now stops working; nil
+	// when there was none, or it ended now
+	PreviousExpireTime *Time                           `json:"previous_expire_time,omitempty"`
+	Error              *CreateProxyOpenVpnProfileError `json:"error,omitempty"`
+}
+
+// A refused new profile: the one in use keeps working. A proxy that is not
+// the network's, or that has WireGuard, is refused with Message alone.
+type CreateProxyOpenVpnProfileError struct {
+	// the proxy got a new profile in the last minute, or 20 today
+	RateLimited bool `json:"rate_limited,omitempty"`
+	// OpenVPN is not in the network's plan
+	UpgradeRequired bool `json:"upgrade_required,omitempty"`
+	// the proxy's host cannot serve OpenVPN right now; nothing changed
+	Unavailable bool   `json:"unavailable,omitempty"`
+	Message     string `json:"message"`
+}
+
+type CreateProxyOpenVpnProfileCallback connect.ApiCallback[*CreateProxyOpenVpnProfileResult]
+
+// Makes a hosted proxy a new OpenVPN profile (UR Pro): a new key pair and
+// certificate and a new tls-crypt-v2 key, in a `.ovpn` file that stock OpenVPN
+// clients import as it is. Any hosted proxy of the network without WireGuard
+// can get one, so an HTTP-only proxy can add OpenVPN this way. The profile used
+// until now keeps working for 30 days, or until the next new profile. It
+// administers the network's proxies, so it is sent with the network credential
+// (apiAdminRouteAccess). The profile is shown once. One call is one operation:
+// a request whose answer is lost is retried with the call's idempotency key,
+// and is answered with the profile it made, rather than refused by the
+// minute's limit or answered with another. A user who tries again calls again,
+// with a new key.
+func (self *Api) CreateProxyOpenVpnProfile(args *CreateProxyOpenVpnProfileArgs, callback CreateProxyOpenVpnProfileCallback) {
+	go connect.HandleError(func() {
+		connect.HttpPostWithRawFunction(
+			self.ctx,
+			connect.NewIdempotentOperation(self.idempotentOperationSettings).HttpPostRaw(self.getHttpPostRaw()),
+			fmt.Sprintf("%s/network/proxy/openvpn-profile", self.apiUrl),
+			args,
+			self.GetByJwt(),
+			&CreateProxyOpenVpnProfileResult{},
+			callback,
+		)
+	})
+}
+
+// Uses the API lifetime as its bound.
+//
+//gomobile:noexport
+func (self *Api) CreateProxyOpenVpnProfileSync(args *CreateProxyOpenVpnProfileArgs) (*CreateProxyOpenVpnProfileResult, error) {
+	return connect.HttpPostWithRawFunction(
+		self.ctx,
+		connect.NewIdempotentOperation(self.idempotentOperationSettings).HttpPostRaw(self.getHttpPostRaw()),
+		fmt.Sprintf("%s/network/proxy/openvpn-profile", self.apiUrl),
+		args,
+		self.GetByJwt(),
+		&CreateProxyOpenVpnProfileResult{},
+		connect.NewNoopApiCallback[*CreateProxyOpenVpnProfileResult](),
+	)
+}
+
+/**
+ * Revoke a proxy's OpenVPN profiles
+ */
+
+type RevokeProxyOpenVpnProfilesArgs struct {
+	// ClientId is the proxy's client
+	ClientId *Id `json:"client_id"`
+	// ProfileId is the one profile to revoke; nil revokes every profile of the
+	// proxy
+	ProfileId *Id `json:"profile_id,omitempty"`
+}
+
+type RevokeProxyOpenVpnProfilesResult struct {
+	// RevokedProfileIds are the profiles this call revoked; empty when there
+	// was nothing left to revoke
+	RevokedProfileIds *IdList                          `json:"revoked_profile_ids"`
+	Error             *RevokeProxyOpenVpnProfilesError `json:"error,omitempty"`
+}
+
+// A refused revoke: a proxy that is not the network's, or a ProfileId that
+// names no live profile of the proxy
+type RevokeProxyOpenVpnProfilesError struct {
+	Message string `json:"message"`
+}
+
+type RevokeProxyOpenVpnProfilesCallback connect.ApiCallback[*RevokeProxyOpenVpnProfilesResult]
+
+// Revokes one OpenVPN profile of a hosted proxy (ProfileId), or every one. A
+// revoked profile stops at once: its new connections get no answer, and a live
+// tunnel on it is told so and closed within seconds. The proxy keeps working
+// for HTTP, HTTPS and SOCKS, and can get a new profile
+// (CreateProxyOpenVpnProfile). Revoking is idempotent and has no rate limit.
+// It administers the network's proxies, so it is sent with the network
+// credential (apiAdminRouteAccess).
+func (self *Api) RevokeProxyOpenVpnProfiles(args *RevokeProxyOpenVpnProfilesArgs, callback RevokeProxyOpenVpnProfilesCallback) {
+	go connect.HandleError(func() {
+		connect.HttpPostWithRawFunction(
+			self.ctx,
+			self.getHttpPostRaw(),
+			fmt.Sprintf("%s/network/proxy/openvpn-profile/revoke", self.apiUrl),
+			args,
+			self.GetByJwt(),
+			&RevokeProxyOpenVpnProfilesResult{},
+			callback,
+		)
+	})
+}
+
+// Uses the API lifetime as its bound.
+//
+//gomobile:noexport
+func (self *Api) RevokeProxyOpenVpnProfilesSync(args *RevokeProxyOpenVpnProfilesArgs) (*RevokeProxyOpenVpnProfilesResult, error) {
+	return connect.HttpPostWithRawFunction(
+		self.ctx,
+		self.getHttpPostRaw(),
+		fmt.Sprintf("%s/network/proxy/openvpn-profile/revoke", self.apiUrl),
+		args,
+		self.GetByJwt(),
+		&RevokeProxyOpenVpnProfilesResult{},
+		connect.NewNoopApiCallback[*RevokeProxyOpenVpnProfilesResult](),
 	)
 }
 
