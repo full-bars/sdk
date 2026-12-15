@@ -225,6 +225,7 @@ type deviceLocalProvider struct {
 	authVersion           uint64
 	platformTransport     migratablePlatformTransport
 	h1ConnectionStats     connect.H1ConnectionStats
+	h1PlusStats           connect.H1PlusStats
 	migrationWorkers      sync.WaitGroup
 	closeOnce             sync.Once
 	joinOnce              sync.Once
@@ -443,12 +444,15 @@ func newDeviceLocalProviderWithOverrides(
 	// the provider proves both address families through its family-pinned
 	// transports (IPV6.md A1, A4); nothing else runs on the provider yet, so
 	// the transport is installed without the lock
-	platformTransportSettings.H1ConnectionStats = &provider.h1ConnectionStats
+	provider.attachPlatformTransportStats(platformTransportSettings)
 	provider.platformTransport = provider.newProviderPlatformTransport(
 		auth,
 		targetMode,
 		platformTransportSettings,
 	)
+	if manager := provider.client.EncryptionSessionManager(); manager != nil {
+		registerProviderEncryptionManager(manager)
+	}
 	// the platform asks the client to migrate its transport when the resident
 	// is draining (make-before-break, CONNECTDRAIN2.md §3.3)
 	client.AddReceiveCallback(provider.handleControlFrames)
@@ -1543,6 +1547,9 @@ func (self *deviceLocalProvider) Close() {
 			// no webrtc extender dial signals through a client that is closing
 			// (connect/EXTENDER.md S8); another device's client stays
 			self.networkSpace.clearExtenderWebRtcDialClient(self.client.WebRtcManager())
+			if manager := self.client.EncryptionSessionManager(); manager != nil {
+				unregisterProviderEncryptionManager(manager)
+			}
 			self.client.Close()
 		}
 		if self.localUserNat != nil {
