@@ -56,6 +56,32 @@ func TestProviderTransportDiagnosticsPlatformSettingsWire(t *testing.T) {
 	}
 }
 
+// The provider registers its encryption manager so the PQE totals include it,
+// and retires it on close so the totals keep its lifetime counts.
+func TestProviderTransportDiagnosticsRegistersAndRetiresManager(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	device, _ := testing_newBlockDevice(ctx, t, true)
+	defer device.Close()
+	device.stateLock.Lock()
+	provider := device.provider
+	device.stateLock.Unlock()
+	if provider == nil || provider.client == nil {
+		t.Fatal("device with AllowProvider has no provider client")
+	}
+	manager := provider.client.EncryptionSessionManager()
+	if manager == nil {
+		t.Fatal("provider client has no encryption session manager")
+	}
+	if !providerEncryptionManagerRegistered(manager) {
+		t.Fatal("provider encryption manager was not registered")
+	}
+	device.Close()
+	if providerEncryptionManagerRegistered(manager) {
+		t.Fatal("closed provider encryption manager was not retired")
+	}
+}
+
 // A replaced transport generation keeps the provider's shared H1 collectors.
 func TestProviderTransportDiagnosticsH1StatsSurviveMigration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -146,6 +172,17 @@ func TestProviderTransportDiagnosticsCarriesH1AgesAndRetry(t *testing.T) {
 
 type fakeProviderPQESource struct {
 	counts connect.PQECounts
+}
+
+func providerEncryptionManagerRegistered(manager providerPQECountsSource) bool {
+	providerPQERegistry.mu.Lock()
+	defer providerPQERegistry.mu.Unlock()
+	for _, existing := range providerPQERegistry.managers {
+		if existing == manager {
+			return true
+		}
+	}
+	return false
 }
 
 func (self *fakeProviderPQESource) PQECounts() connect.PQECounts {
@@ -386,5 +423,14 @@ func TestProviderTransportDiagnosticsStoppedProviderZero(t *testing.T) {
 	running.stateLock.Unlock()
 	if diagnostics := running.GetProviderTransportDiagnostics(); *diagnostics != (ProviderTransportDiagnostics{}) {
 		t.Fatalf("closed provider diagnostics = %+v, want zero", *diagnostics)
+	}
+
+	stoppedProvider := &deviceLocalProvider{}
+	connect.RecordH1PlusSelection(&stoppedProvider.h1PlusStats, 10*time.Millisecond, nil)
+	stoppedProvider.stateLock.Lock()
+	stoppedProvider.closed = true
+	stoppedProvider.stateLock.Unlock()
+	if diagnostics := (&DeviceLocal{provider: stoppedProvider}).GetProviderTransportDiagnostics(); *diagnostics != (ProviderTransportDiagnostics{}) {
+		t.Fatalf("stopped provider diagnostics = %+v, want zero", *diagnostics)
 	}
 }
