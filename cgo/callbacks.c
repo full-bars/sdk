@@ -81,6 +81,14 @@ void urnet_invoke_auth_email_change_confirm(urnet_auth_email_change_confirm_cb c
 	cb(user_data, result_json, err_param);
 }
 
+void urnet_invoke_auth_email_change_confirm_recheck(urnet_auth_email_change_confirm_recheck_cb cb, void* user_data, const char* result_json, const char* err_param) {
+	cb(user_data, result_json, err_param);
+}
+
+void urnet_invoke_auth_email_change_recheck(urnet_auth_email_change_recheck_cb cb, void* user_data, const char* result_json, const char* err_param) {
+	cb(user_data, result_json, err_param);
+}
+
 void urnet_invoke_auth_email_change_status(urnet_auth_email_change_status_cb cb, void* user_data, const char* result_json, const char* err_param) {
 	cb(user_data, result_json, err_param);
 }
@@ -665,6 +673,10 @@ void urnet_invoke_performance_profile_change(urnet_performance_profile_change_cb
 	cb(user_data, performance_profile_json);
 }
 
+int64_t urnet_invoke_physical_footprint_source(urnet_physical_footprint_source_cb cb, void* user_data) {
+	return cb(user_data);
+}
+
 void urnet_invoke_points_leaderboard(urnet_points_leaderboard_cb cb, void* user_data) {
 	cb(user_data);
 }
@@ -1014,6 +1026,10 @@ void urnet_invoke_sn_wallet_disconnect(urnet_sn_wallet_disconnect_cb cb, void* u
 }
 
 void urnet_invoke_sn_wallet_disconnect_code(urnet_sn_wallet_disconnect_code_cb cb, void* user_data, const char* result_json, const char* err_param) {
+	cb(user_data, result_json, err_param);
+}
+
+void urnet_invoke_sn_wallet_disconnect_recheck(urnet_sn_wallet_disconnect_recheck_cb cb, void* user_data, const char* result_json, const char* err_param) {
 	cb(user_data, result_json, err_param);
 }
 

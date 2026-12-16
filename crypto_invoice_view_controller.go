@@ -143,15 +143,18 @@ type CryptoInvoiceState struct {
 	// SetShowsRefundCode(true): show it with the invoice, and on the paid
 	// screen, and ask the buyer to keep it with the receipt. The server does
 	// not show it again once the payment is credited, and keeps only its keyed
-	// hash once it is final. "" for an invoice made without (an open invoice
-	// handed out again keeps the choice it was made with)
+	// hash once it is final. "" for an invoice made without, and for an open
+	// invoice the server hands out again: only the status token the invoice
+	// was made with is shown its code
 	RefundCode string `json:"refund_code"`
 	// a requote is in flight
 	Refreshing bool `json:"refreshing"`
 	// the last start or requote failure: a PurchaseErrorCode* value (for
-	// example PurchaseErrorCodeAssetUnavailable), "" for a transport failure
-	// or an answer that could not be read, with the server's or the
-	// transport's message
+	// example PurchaseErrorCodeAssetUnavailable) when the server refused, the
+	// kind of a call that failed (ApiErrorKind*: "outcome_unknown" and
+	// "in_progress" when it may have taken effect, so starting again returns
+	// the open invoice), or "" for an answer that could not be read. The
+	// message is the server's, or the call's for a log, never for display
 	ErrorCode    string `json:"error_code"`
 	ErrorMessage string `json:"error_message"`
 }
@@ -647,7 +650,8 @@ func (self *CryptoInvoiceViewController) closedLocked() bool {
 // and final on its chain, after which only that code claims a refund. False,
 // the default, keeps a payment linked for 30 days, as before refund codes, so
 // support refunds it by its invoice. An invoice keeps the choice it was made
-// with.
+// with, and its code is shown only to the start that made it: an open invoice
+// the server hands out again comes without it.
 func (self *CryptoInvoiceViewController) SetShowsRefundCode(showsRefundCode bool) {
 	self.stateLock.Lock()
 	defer self.stateLock.Unlock()
@@ -657,7 +661,8 @@ func (self *CryptoInvoiceViewController) SetShowsRefundCode(showsRefundCode bool
 // Starts an invoice for the signed-in network: one of CryptoAsset*, and either
 // a plan (PlanYearly, PlanYearlyOnboarding) or a data pack's item id. The
 // server returns the network's open invoice for the same asset and item, if
-// there is one. A failure ends in CryptoInvoicePhaseFailed with ErrorCode.
+// there is one, without its refund code. A failure ends in
+// CryptoInvoicePhaseFailed with ErrorCode.
 func (self *CryptoInvoiceViewController) StartInvoice(asset string, plan string, itemId string, storefrontCountry string) {
 	var generation int
 	var networkId string
@@ -1010,7 +1015,9 @@ func (self *CryptoInvoiceViewController) intentStarted(generation int, networkId
 		applied = true
 		switch {
 		case err != nil:
-			self.failLocked("", err.Error())
+			// the failure's kind, which an app words; an unknown outcome may
+			// have opened the invoice, and starting again returns it
+			self.failLocked(ApiErrorKindFor(err), err.Error())
 		case result == nil:
 			self.failLocked("", "no invoice")
 		case result.Error != nil:
@@ -1046,7 +1053,8 @@ func (self *CryptoInvoiceViewController) requoteDone(generation int, result *Cry
 		self.state.Refreshing = false
 		switch {
 		case err != nil:
-			self.state.ErrorCode = ""
+			// the failure's kind, which an app words
+			self.state.ErrorCode = ApiErrorKindFor(err)
 			self.state.ErrorMessage = err.Error()
 		case result == nil:
 			self.state.ErrorCode = ""
@@ -1331,8 +1339,9 @@ func (self *CryptoInvoiceViewController) applyStatusLocked(status *CryptoPayment
 		self.state.ConfirmationGraceSeconds = status.ConfirmationGraceSeconds
 	}
 	self.state.BalanceCode = status.BalanceCode
-	// the status repeats the refund code only while the invoice is open; the
-	// device keeps it after
+	// the status repeats the refund code only while the invoice is open, and
+	// only to the status token the invoice was made with; the device keeps it
+	// after
 	if status.RefundCode != "" {
 		self.state.RefundCode = status.RefundCode
 	}
