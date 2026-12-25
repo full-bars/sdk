@@ -94,6 +94,7 @@ require (
 	github.com/urnetwork/quic-go v0.0.0 // indirect
 	github.com/urnetwork/userwireguard v0.0.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
+	golang.org/x/crypto/x509roots/fallback v0.0.0-20261123192653-4dc4fb521066 // indirect
 	golang.org/x/exp v0.0.0-20261201173642-769317750722 // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/mobile v0.0.0-20260611195102-4dd8f1dbf5d2 // indirect
@@ -110,9 +111,9 @@ require (
 
 retract [v0.0.1, v1.0.0]
 
-replace github.com/urnetwork/connect => github.com/full-bars/connect v0.0.0-20261224162716-7c30bef666b9
+replace github.com/urnetwork/connect => github.com/full-bars/connect v0.0.0-20261225014736-492abd35d87e
 
-replace github.com/pion/sctp => github.com/full-bars/connect/sctp v0.0.0-20261224162716-7c30bef666b9
+replace github.com/pion/sctp => github.com/full-bars/connect/sctp v0.0.0-20261225014736-492abd35d87e
 
 replace github.com/urnetwork/glog => ../glog
 
