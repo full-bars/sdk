@@ -898,7 +898,7 @@ func TestDeviceLocalProviderExtenderActivatesEveryFamily(t *testing.T) {
 // A revocation of this extender's own key, observed in the directory,
 // re-activates at once and is reported in the status (G3, B5, F3).
 func TestDeviceLocalProviderExtenderReactivatesOnRevocation(t *testing.T) {
-	fixture := newTestProvideExtenderFixture(t, nil)
+	fixture := newTestProvideExtenderFixture(t, testRevokedPostAtOnce)
 	fixture.waitPass()
 	fixture.waitPost()
 	fixture.waitPost()
@@ -940,7 +940,7 @@ func TestDeviceLocalProviderExtenderReactivatesOnRevocation(t *testing.T) {
 // A revocation that stands, because the operator refuses the re-activation, is
 // what the status reports as revoked (F3, G3).
 func TestDeviceLocalProviderExtenderReportsARevokedKey(t *testing.T) {
-	fixture := newTestProvideExtenderFixture(t, nil)
+	fixture := newTestProvideExtenderFixture(t, testRevokedPostAtOnce)
 	fixture.waitPass()
 	fixture.waitPost()
 	fixture.waitPost()

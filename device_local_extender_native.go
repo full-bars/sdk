@@ -194,11 +194,14 @@ const extenderMeasurementOptOutHold = 5 * time.Minute
 const extenderForwardDialErrorLogInterval = 1 * time.Minute
 
 type deviceLocalExtender struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closeOnce sync.Once
-	done      chan struct{}
-	log       connect.Logger
+	// what the platform said of this extender's login, shared by the loops
+	// that post with it
+	tokenRefusal *connect.ExtenderTokenRefusal
+	ctx          context.Context
+	cancel       context.CancelFunc
+	closeOnce    sync.Once
+	done         chan struct{}
+	log          connect.Logger
 
 	settings   *deviceLocalExtenderSettings
 	privateKey ed25519.PrivateKey
@@ -582,6 +585,10 @@ func (self *deviceLocalExtender) startServing(tcpListener net.Listener) {
 	reporterSettings.Log = self.log
 	reporterSettings.ApiUrl = extenderReporterApiUrl(settings)
 	reporterSettings.ByJwt = settings.ByJwt
+	// the extender runs on the direct path only
+	reporterSettings.Label = "direct"
+	self.tokenRefusal = connect.NewExtenderTokenRefusal()
+	reporterSettings.TokenRefusal = self.tokenRefusal
 	reporterSettings.ClientStrategy = self.clientStrategy
 	if settings.ConfigurePingReporter != nil {
 		settings.ConfigurePingReporter(reporterSettings)
@@ -1639,6 +1646,8 @@ func (self *deviceLocalExtender) startActivator() {
 	settings.ApiUrl = self.settings.ApiUrl
 	settings.HelloUrl = self.settings.HelloUrl
 	settings.ByJwt = self.settings.ByJwt
+	settings.Label = "direct"
+	settings.TokenRefusal = self.tokenRefusal
 	settings.ClientStrategy = self.clientStrategy
 	settings.PublicKey = self.publicKey
 	settings.TcpPort = self.settings.TcpPort

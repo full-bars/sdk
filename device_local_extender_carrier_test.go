@@ -160,6 +160,14 @@ func testNoReplacedPost(settings *deviceLocalExtenderSettings) {
 	}
 }
 
+// The post a revocation owes is spread over minutes; a test that waits for it
+// takes it at once.
+func testRevokedPostAtOnce(settings *deviceLocalExtenderSettings) {
+	settings.ConfigureActivator = func(settings *connect.ExtenderActivatorSettings) {
+		settings.RevokedPostJitter = -1
+	}
+}
+
 // The node of an extender that activated both families, once its swaps are done.
 func testExtenderNodeOfBothFamilies(fixture *testProvideExtenderFixture) *spaceExtenderNode {
 	fixture.t.Helper()
