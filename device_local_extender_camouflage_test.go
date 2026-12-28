@@ -208,7 +208,7 @@ func TestDeviceLocalProviderExtenderCamouflageSettlesFromItsActivations(t *testi
 		settings.CamouflageEnabled = true
 		settings.CamouflageSplice = true
 	})
-	// longer than the role's activation tick, so no record lapses between two
+	// long enough that the renewal lands well before the first record expires
 	const recordLifetime = 36 * time.Hour
 	func() {
 		fixture.operator.stateLock.Lock()
@@ -250,8 +250,13 @@ func TestDeviceLocalProviderExtenderCamouflageSettlesFromItsActivations(t *testi
 		t.Fatalf("status before the records settled = %+v", status)
 	}
 
-	// the tick renews the record, which restarts nothing
-	fixture.step(24 * time.Hour)
+	// connect paces a working extender to renew its record just before it
+	// expires: an hour before, moved onto the identity's slot up to the
+	// reactivation spread (an hour) earlier. A step to half an hour before
+	// expiry lands on the renewal whatever the identity's slot is
+	renewalStep := recordLifetime - 30*time.Minute
+	// the renewal renews the record, which restarts nothing
+	fixture.step(renewalStep)
 	for range 2 {
 		fixture.waitPost()
 	}
@@ -262,7 +267,8 @@ func TestDeviceLocalProviderExtenderCamouflageSettlesFromItsActivations(t *testi
 
 	// a lifetime and the margin after the first record, inside the second's life
 	margin := extender.DefaultExtenderCamouflageSpliceSettleSettings().Margin
-	fixture.clock.advance(recordLifetime + margin - 24*time.Hour)
+	settledTime := recordLifetime + margin
+	fixture.clock.advance(settledTime - renewalStep)
 	status = server.CamouflageStatus()
 	if !status.Covered || !status.SpliceGateOpen || status.Phase != extender.ExtenderCamouflagePhaseSplicePilot {
 		t.Fatalf("status after the records settled = %+v", status)
@@ -273,7 +279,9 @@ func TestDeviceLocalProviderExtenderCamouflageSettlesFromItsActivations(t *testi
 		defer fixture.operator.stateLock.Unlock()
 		fixture.operator.requireCamouflage = false
 	}()
-	fixture.step(24*time.Hour - (recordLifetime + margin - 24*time.Hour))
+	// the second record's renewal, half an hour before its expiry, from the
+	// time the first renewal landed
+	fixture.step(renewalStep + recordLifetime - 30*time.Minute - settledTime)
 	for range 2 {
 		fixture.waitPost()
 	}

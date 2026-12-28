@@ -1662,8 +1662,10 @@ func TestDeviceLocalProviderExtenderReportsARefusal(t *testing.T) {
 			})
 
 			fixture.operator.setRefusal(c.refusal)
-			// the daily activation (G3)
-			fixture.step(25 * time.Hour)
+			// once the record has expired, a renewal no longer leaves a family
+			// active: connect paces renewal by the record's life and keeps a
+			// valid record standing through a refused renewal
+			fixture.step(15 * 24 * time.Hour)
 			fixture.waitPost()
 
 			status := fixture.waitStatus(c.errorCase, func(status *ExtenderProvideStatus) bool {
@@ -1772,8 +1774,8 @@ func TestDeviceLocalProviderExtenderFallbackRefusalMarksEveryFamily(t *testing.T
 		return status.ActivatedV4
 	})
 
-	// the daily activation (G3) names the other family
-	fixture.step(25 * time.Hour)
+	// the renewal, just before the record expires, names the other family
+	fixture.step(14*24*time.Hour - 30*time.Minute)
 	waitPost(2)
 	fixture.waitStatus("both families through the one url", func(status *ExtenderProvideStatus) bool {
 		return status.ActivatedV4 && status.ActivatedV6
@@ -1784,7 +1786,8 @@ func TestDeviceLocalProviderExtenderFallbackRefusalMarksEveryFamily(t *testing.T
 		defer handlerLock.Unlock()
 		refused = true
 	}()
-	fixture.step(25 * time.Hour)
+	// past the record's expiry, where a refused renewal leaves no family active
+	fixture.step(15 * 24 * time.Hour)
 	waitPost(3)
 
 	status := fixture.waitStatus("refused", func(status *ExtenderProvideStatus) bool {
