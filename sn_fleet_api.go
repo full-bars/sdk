@@ -51,7 +51,6 @@ type snFleetDeviceWorkArgs struct {
 	// the first sight of the network's consent, or the first after a person reset the
 	// device. The server takes it as coming back from a leave
 	NeedConsent bool
-	Coldkey     string
 	Hotkey      string
 }
 
@@ -225,9 +224,6 @@ func (self *Api) snFleetDeviceWork(ctx context.Context, args *snFleetDeviceWorkA
 	query := url.Values{}
 	if args.NeedConsent {
 		query.Set("need_consent", "1")
-	}
-	if args.Coldkey != "" {
-		query.Set("coldkey", args.Coldkey)
 	}
 	if args.Hotkey != "" {
 		query.Set("hotkey", args.Hotkey)

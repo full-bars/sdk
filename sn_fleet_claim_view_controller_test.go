@@ -1160,6 +1160,10 @@ func TestSnFleetClaimViewLeavesAgain(t *testing.T) {
 	fixture.manifested(t, 1, true)
 	fixture.server.status.CurrentEpoch = 7
 	fixture.server.binding = testingFleetViewBinding(5, 16, 7)
+	// a signed binding here, so the automatic retry has local history to verify
+	work := testingFleetWork(t, testingFleetColdkeySeed, testingFleetHotkeySeed, 3)
+	work.Consent = testingFleetConsent(t, testingFleetColdkeySeed, testingFleetNetworkId, 1)
+	fixture.server.work = work
 	view := newTestingFleetView(t, fixture)
 	view.attach()
 	view.vc.SetScreenVisible(true)
@@ -1376,7 +1380,7 @@ func TestSnFleetFile(t *testing.T) {
 		"no directory":  {name: ".state"},
 	} {
 		text := unreadable.load()
-		if _, err := snFleetLoadDeviceState(text, testingFleetId(t, testingFleetNetworkId), testingFleetId(t, testingFleetClientId)); text == "" || err == nil {
+		if _, _, err := snFleetLoadDeviceState(text, testingFleetId(t, testingFleetNetworkId), testingFleetId(t, testingFleetClientId)); text == "" || err == nil {
 			t.Fatalf("%s: %q reads as a new device", name, text)
 		}
 	}
