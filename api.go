@@ -484,7 +484,7 @@ func (self *Api) transportHttpPostStreamRaw() connect.HttpPostStreamRawFunction 
 	}
 
 	return func(ctx context.Context, requestUrl string, body io.Reader, byJwt string) ([]byte, error) {
-		return connect.HttpPostStreamWithStrategyRaw(ctx, requestUrl, body, byJwt)
+		return connect.HttpPostStreamWithStrategyRaw(ctx, self.clientStrategy, requestUrl, body, byJwt)
 	}
 }
 
