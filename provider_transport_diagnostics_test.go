@@ -783,3 +783,21 @@ func TestProviderTransportDiagnosticsStoppedProviderZero(t *testing.T) {
 		t.Fatalf("stopped provider diagnostics = %+v, want zero", *diagnostics)
 	}
 }
+
+// Peers served without end to end encryption are kept when their manager
+// retires, and reach the diagnostics snapshot.
+func TestProviderTransportDiagnosticsKeepRetiredTLSOnlyPeers(t *testing.T) {
+	baseline := providerPQETotalCounts().TLSOnlyLifetime
+	manager := &fakeProviderPQESource{}
+	registerProviderEncryptionManager(manager)
+	manager.counts = connect.PQECounts{TLSOnlyLifetime: 3}
+	device := &DeviceLocal{provider: &deviceLocalProvider{}}
+	if got := device.GetProviderTransportDiagnostics().PQE.TLSOnlyLifetime - baseline; got != 3 {
+		unregisterProviderEncryptionManager(manager)
+		t.Fatalf("live TLS only peers = %d, want 3", got)
+	}
+	unregisterProviderEncryptionManager(manager)
+	if got := device.GetProviderTransportDiagnostics().PQE.TLSOnlyLifetime - baseline; got != 3 {
+		t.Fatalf("retired TLS only peers = %d, want 3", got)
+	}
+}

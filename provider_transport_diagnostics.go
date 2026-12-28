@@ -76,6 +76,9 @@ type ProviderPQECounts struct {
 	// sessions opened since the process started.
 	PQELifetime  int64
 	ClasLifetime int64
+	// TLSOnlyLifetime counts peers that were served and never had a verified
+	// end to end session. It counts peers, not sessions.
+	TLSOnlyLifetime int64
 	// Attempts counts started handshakes; Established counts completed TLS
 	// handshakes; TLSFailed counts failed TLS handshakes.
 	Attempts    int64
@@ -114,6 +117,7 @@ type providerPQERetiredCounts struct {
 	tlsFailed      int64
 	verified       int64
 	identityFailed int64
+	tlsOnly        int64
 	curves         map[string]int64
 }
 
@@ -161,6 +165,7 @@ func providerPQELifetimeCounts(counts connect.PQECounts) providerPQERetiredCount
 		tlsFailed:      counts.TLSFailed,
 		verified:       counts.Verified,
 		identityFailed: counts.IdentityFailed,
+		tlsOnly:        counts.TLSOnlyLifetime,
 	}
 	if 0 < len(counts.Curves) {
 		retired.curves = make(map[string]int64, len(counts.Curves))
@@ -182,6 +187,7 @@ func providerPQECountsDelta(counts connect.PQECounts, baseline providerPQERetire
 		tlsFailed:      max(int64(0), counts.TLSFailed-baseline.tlsFailed),
 		verified:       max(int64(0), counts.Verified-baseline.verified),
 		identityFailed: max(int64(0), counts.IdentityFailed-baseline.identityFailed),
+		tlsOnly:        max(int64(0), counts.TLSOnlyLifetime-baseline.tlsOnly),
 	}
 	for _, curve := range counts.Curves {
 		count := curve.Count - baseline.curves[curve.Curve]
@@ -309,6 +315,7 @@ func retireProviderPQECountsWithLock(delta providerPQERetiredCounts) {
 	retired.tlsFailed += delta.tlsFailed
 	retired.verified += delta.verified
 	retired.identityFailed += delta.identityFailed
+	retired.tlsOnly += delta.tlsOnly
 	if retired.curves == nil {
 		retired.curves = map[string]int64{}
 	}
@@ -333,6 +340,8 @@ func providerPQETotalCounts() connect.PQECounts {
 		TLSFailed:      retired.tlsFailed,
 		Verified:       retired.verified,
 		IdentityFailed: retired.identityFailed,
+
+		TLSOnlyLifetime: retired.tlsOnly,
 	}
 	curveTotals := make(map[string]int64, len(retired.curves))
 	for curve, count := range retired.curves {
@@ -356,6 +365,7 @@ func providerPQETotalCounts() connect.PQECounts {
 		total.TLSFailed += delta.tlsFailed
 		total.Verified += delta.verified
 		total.IdentityFailed += delta.identityFailed
+		total.TLSOnlyLifetime += delta.tlsOnly
 		for curve, count := range delta.curves {
 			curveTotals[curve] += count
 		}
@@ -434,6 +444,8 @@ func newProviderTransportDiagnostics(
 			Verified:       pqe.Verified,
 			IdentityFailed: pqe.IdentityFailed,
 			Curves:         newProviderPQECurveList(pqe.Curves),
+
+			TLSOnlyLifetime: pqe.TLSOnlyLifetime,
 		},
 	}
 }
