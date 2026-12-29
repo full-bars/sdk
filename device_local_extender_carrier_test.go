@@ -207,7 +207,9 @@ func TestDeviceLocalProviderExtenderReportsALostTcpCarrier(t *testing.T) {
 	if status.Listening || status.State != ExtenderProvideStateError {
 		t.Fatalf("status = %+v, expected a role that is not listening", status)
 	}
-	if !strings.Contains(status.ListenError, "the test's listener failed") ||
+	// only the class of a failure leaves the extender, so that no client
+	// address can ride along in an error's text
+	if !strings.Contains(status.ListenError, "unclassified") ||
 		!strings.HasPrefix(status.ListenError, connect.ExtenderCarrierTcp+": ") ||
 		status.Reason != status.ListenError {
 		t.Fatalf("status = %+v, expected what ended the listener as the reason", status)
