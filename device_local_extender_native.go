@@ -169,6 +169,10 @@ func extenderProvideTcpRetryDelay(attempt int) time.Duration {
 // a host's processes on the one cadence.
 const extenderProvideTcpLostTimeout = extenderProvideTcpRetryTimeout
 
+// tcpBlockedReminderInterval is how often a still-blocked tcp 443 is repeated
+// after the first failure line.
+const tcpBlockedReminderInterval = 30 * time.Minute
+
 // When set, adjusts the camouflage role's settings before each role builds it.
 // Tests install a clock and a fake borrowed site through it; production leaves
 // it nil.
@@ -270,6 +274,11 @@ type deviceLocalExtender struct {
 	nodeListenAddrs []string
 	// when this extender's key was first seen revoked in the directory (G3)
 	revokedTime time.Time
+	// tcpBlockedSince is when the current tcp 443 bind failure started, and
+	// lastTcpReminder is when the last STILL BLOCKED reminder printed. Both are
+	// stamped on the first failure on every path, the webrtc one included.
+	tcpBlockedSince time.Time
+	lastTcpReminder time.Time
 	// The owner's opt-out of measurement as the operator hears of it
 	// (lag.dev/PLAN.md C4): told once the setting has stayed off for the hold,
 	// which the timer waits out, and no longer once it is back on. Each wait
@@ -385,7 +394,7 @@ func newDeviceLocalExtender(
 		self.startedOnWebRtc = true
 		self.startServing(nil)
 	} else {
-		self.publishTcpUnavailable(err)
+		self.publishTcpUnavailable(err, 0)
 	}
 
 	go connect.HandleError(func() {
@@ -680,14 +689,45 @@ func (self *deviceLocalExtender) waitForTcp() net.Listener {
 		if err == nil {
 			return listener
 		}
-		self.publishTcpUnavailable(err)
+		self.publishTcpUnavailable(err, attempt)
+	}
+}
+
+// tcpBlockedReminderLine is the still-blocked reminder. With the webrtc carrier
+// offering the host it says so instead of claiming the host is not listed.
+func tcpBlockedReminderLine(webRtc bool, retries int, err error, next time.Time) string {
+	nextText := next.Format("15:04")
+	if webRtc {
+		return fmt.Sprintf("🌉⚠️ [extender] STILL BLOCKED: tcp 443 is unavailable after %d retries (%v). This host is offered over webrtc instead until it is freed. Next attempt at %s.", retries, err, nextText)
+	}
+	return fmt.Sprintf("🌉⚠️ [extender] STILL BLOCKED: tcp 443 is unavailable after %d retries (%v). This host is not listed and gets no clients until it is freed. Next attempt at %s.", retries, err, nextText)
+}
+
+// recordTcpBlocked stamps the blocked clock on the first tcp 443 failure and
+// logs a still-blocked reminder at most every tcpBlockedReminderInterval. Both
+// paths call it, the webrtc one included, so the reminder cannot fire on the
+// first short retry.
+func (self *deviceLocalExtender) recordTcpBlocked(err error, retries int, next time.Time) {
+	self.stateLock.Lock()
+	first := self.tcpBlockedSince.IsZero()
+	if first {
+		self.tcpBlockedSince = time.Now()
+		self.lastTcpReminder = self.tcpBlockedSince
+	}
+	due := !first && time.Since(self.lastTcpReminder) >= tcpBlockedReminderInterval
+	if due {
+		self.lastTcpReminder = time.Now()
+	}
+	self.stateLock.Unlock()
+	if due && self.log != nil {
+		self.log.Infof("%s\n", tcpBlockedReminderLine(self.webRtcAvailable(), retries, err, next))
 	}
 }
 
 // Publishes the role off for want of tcp 443 (G2, N3): nothing else is bound
 // or running, the tcp carrier is the one bind failure, and the bind error is
 // the reason. Logged when the error changes, not at every retry.
-func (self *deviceLocalExtender) publishTcpUnavailable(err error) {
+func (self *deviceLocalExtender) publishTcpUnavailable(err error, attempt int) {
 	state := extenderProvideState{
 		ListenError:         extenderListenErrorText(map[string]error{connect.ExtenderCarrierTcp: err}),
 		TcpUnavailableError: err.Error(),
@@ -700,6 +740,7 @@ func (self *deviceLocalExtender) publishTcpUnavailable(err error) {
 		)
 	}
 	self.statusMonitor.Set(state)
+	self.recordTcpBlocked(err, attempt+1, time.Now().Add(extenderProvideTcpRetryDelay(attempt+1)))
 }
 
 // Whether the role serves the webrtc carrier (S8): the setting is on and the
@@ -857,6 +898,11 @@ func (self *deviceLocalExtender) serverSettings(nodeRuns bool) *extender.Extende
 	// a bind failure is not a user-visible error: it disables that carrier,
 	// is logged once by the server, and appears in the status (G2, F3)
 	settings.ListenErrorHandler = func(carrier string, err error) {
+		if carrier == connect.ExtenderCarrierTcp {
+			// A tcp bind failure while the role runs on webrtc must start the
+			// reminder clock too, or the first short retry would remind.
+			self.recordTcpBlocked(err, 1, time.Now().Add(extenderProvideTcpRetryTimeout))
+		}
 		self.wakeMonitor.NotifyAll()
 	}
 	// a carrier that was lost, or came back, is in the status, and the activation
