@@ -72,6 +72,9 @@ type ProviderPQECounts struct {
 	// session counts.
 	ActivePQE  int64
 	ActiveClas int64
+	// ActiveTLSOnly counts peers being served now with no verified end to end
+	// session. It counts peers, not sessions.
+	ActiveTLSOnly int64
 	// PQELifetime and ClasLifetime count post-quantum and classical (non-PQE)
 	// sessions opened since the process started.
 	PQELifetime  int64
@@ -352,6 +355,7 @@ func providerPQETotalCounts() connect.PQECounts {
 		delta := providerPQECountsDelta(counts, entry.baseline)
 		total.ActivePQE += counts.ActivePQE
 		total.ActiveClas += counts.ActiveClas
+		total.ActiveTLSOnly += counts.ActiveTLSOnly
 		total.PQEHour += counts.PQEHour
 		total.PQEDay += counts.PQEDay
 		total.PQEWeek += counts.PQEWeek
@@ -436,6 +440,7 @@ func newProviderTransportDiagnostics(
 		PQE: &ProviderPQECounts{
 			ActivePQE:      pqe.ActivePQE,
 			ActiveClas:     pqe.ActiveClas,
+			ActiveTLSOnly:  pqe.ActiveTLSOnly,
 			PQELifetime:    pqe.PQELifetime,
 			ClasLifetime:   pqe.ClasLifetime,
 			Attempts:       pqe.Attempts,

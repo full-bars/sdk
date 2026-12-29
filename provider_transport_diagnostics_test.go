@@ -801,3 +801,20 @@ func TestProviderTransportDiagnosticsKeepRetiredTLSOnlyPeers(t *testing.T) {
 		t.Fatalf("retired TLS only peers = %d, want 3", got)
 	}
 }
+
+// The live TLS only peer count is read from running managers and is not kept
+// after a manager retires.
+func TestProviderTransportDiagnosticsReportLiveTLSOnlyPeers(t *testing.T) {
+	manager := &fakeProviderPQESource{}
+	registerProviderEncryptionManager(manager)
+	manager.counts = connect.PQECounts{ActiveTLSOnly: 2}
+	device := &DeviceLocal{provider: &deviceLocalProvider{}}
+	if got := device.GetProviderTransportDiagnostics().PQE.ActiveTLSOnly; got != 2 {
+		unregisterProviderEncryptionManager(manager)
+		t.Fatalf("live TLS only peers = %d, want 2", got)
+	}
+	unregisterProviderEncryptionManager(manager)
+	if got := device.GetProviderTransportDiagnostics().PQE.ActiveTLSOnly; got != 0 {
+		t.Fatalf("retired live TLS only peers = %d, want 0", got)
+	}
+}
