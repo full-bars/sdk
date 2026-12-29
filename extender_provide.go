@@ -729,6 +729,12 @@ type deviceLocalExtenderSettings struct {
 	// it, and hold the role without a sleep.
 	TcpRetryAfter func(wait time.Duration) <-chan time.Time
 
+	// Private puts the role in private mode: the operator configured shared
+	// secrets on the server, so the platform's public activation is skipped
+	// along with public discovery, the gossip node, the feed service and the
+	// webrtc answerer (3.23-fix extender_private_role_test). The server
+	// itself still refuses any request without a matching secret signature.
+	Private bool
 	// WebRtcCarrier serves the peer-to-peer webrtc carrier beside the socket
 	// carriers (connect/EXTENDER.md S, S8; C2a): the role answers the offers
 	// that reach this device's client through the exchange signaling, and the

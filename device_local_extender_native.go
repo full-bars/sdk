@@ -531,7 +531,12 @@ func (self *deviceLocalExtender) startServing(tcpListener net.Listener) {
 	)
 	// the node is built before the server, because an extender with no node
 	// must refuse the gossip service rather than queue it (A8)
-	nodeRuns := settings.NetworkSpace.setExtenderNodeRole(self.listener, nil) != nil
+	nodeRuns := false
+	if !settings.Private {
+		// a private extender must not advertise itself to the public gossip
+		// mesh, so it keeps the space's own node and installs no extender node
+		nodeRuns = settings.NetworkSpace.setExtenderNodeRole(self.listener, nil) != nil
+	}
 	self.setNodeRuns(nodeRuns)
 	// the peers that ping this extender are judged by the space directory,
 	// which keeps the keys of the records it lets go for room while the role
@@ -574,7 +579,7 @@ func (self *deviceLocalExtender) startServing(tcpListener net.Listener) {
 	// the webrtc carrier (S8): offers that reach this device's client through
 	// the exchange signaling are answered by the server from here, and the
 	// server lists the carrier for the activation to offer (serverSettings)
-	if manager := self.signalingManager(); manager != nil && self.settings.WebRtcCarrier {
+	if manager := self.signalingManager(); manager != nil && self.settings.WebRtcCarrier && !self.settings.Private {
 		webRtcSettings := self.settings.WebRtcSettings
 		if webRtcSettings == nil {
 			webRtcSettings = connect.DefaultWebRtcExtenderSettings()
@@ -760,7 +765,7 @@ func (self *deviceLocalExtender) publishTcpUnavailable(err error, attempt int) {
 // Whether the role serves the webrtc carrier (S8): the setting is on and the
 // device has a manager to signal through.
 func (self *deviceLocalExtender) webRtcAvailable() bool {
-	return self.settings.WebRtcCarrier && self.signalingManager() != nil
+	return self.settings.WebRtcCarrier && !self.settings.Private && self.signalingManager() != nil
 }
 
 // The manager the carrier's offers arrive on, nil on a device with none.
@@ -909,6 +914,11 @@ func (self *deviceLocalExtender) serverSettings(nodeRuns bool) *extender.Extende
 		}
 	}
 	settings.FeedConnHandler = self.feedServer.Serve
+	if self.settings.Private {
+		// public discovery is skipped on a private extender: the feed service
+		// is refused like the gossip service (3.23-fix discovery off)
+		settings.FeedConnHandler = nil
+	}
 	// a peer that pings this extender is judged against the records the
 	// operator vouched for, the same directory the feed serves (GEOMAP §2.4):
 	// those it holds, and those its caps let go for room alone
@@ -1230,7 +1240,14 @@ func (self *deviceLocalExtender) run() {
 	if !self.waitPortMapping() {
 		return
 	}
-	self.startActivator()
+	if self.settings.Private {
+		// the platform's public activation probe carries no shared secret and
+		// a private extender refuses it, so public activation is skipped and
+		// the host is never listed in the public directory
+		self.log.Infof("[extender]provide private mode: public activation and discovery are skipped\n")
+	} else {
+		self.startActivator()
+	}
 	// what the posts offered, so a mapping that lands or moves after them is
 	// posted at once (S10)
 	offeredPorts := self.offeredPortsArray()
@@ -1270,13 +1287,15 @@ func (self *deviceLocalExtender) run() {
 			// was lost posts nothing: the bound ports reach nothing behind the
 			// router either
 			if currentPortMapped {
-				self.log.Infof(
-					"[extender]provide the router forwards tcp %d, udp %d and udp %d, posting them\n",
-					currentOfferedPorts[0],
-					currentOfferedPorts[1],
-					currentOfferedPorts[2],
-				)
-				self.currentActivator().Reactivate()
+				if activator := self.currentActivator(); activator != nil {
+					self.log.Infof(
+						"[extender]provide the router forwards tcp %d, udp %d and udp %d, posting them\n",
+						currentOfferedPorts[0],
+						currentOfferedPorts[1],
+						currentOfferedPorts[2],
+					)
+					activator.Reactivate()
+				}
 			}
 			offeredPorts, portMapped = currentOfferedPorts, currentPortMapped
 		}
@@ -1285,7 +1304,9 @@ func (self *deviceLocalExtender) run() {
 			tcpServing = serving
 			if serving {
 				restartAfter = nil
-				self.currentActivator().TcpCarrierReturned()
+				if activator := self.currentActivator(); activator != nil {
+					activator.TcpCarrierReturned()
+				}
 			} else {
 				restartAfter = self.afterRestartWait(extenderProvideTcpLostTimeout)
 			}
@@ -2193,7 +2214,9 @@ func (self *deviceLocalExtender) Close() {
 		// a server closed before it bound never took the tcp listener
 		self.heldTcpListener.release()
 		// the node holds the listener, so it goes before the listener does
-		self.settings.NetworkSpace.restoreExtenderNodeRole()
+		if !self.settings.Private {
+			self.settings.NetworkSpace.restoreExtenderNodeRole()
+		}
 		self.feedServer.Close()
 		self.listener.Close()
 		self.clientStrategy.Close()

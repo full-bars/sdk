@@ -979,6 +979,16 @@ type DeviceLocalSettings struct {
 	// role on public tcp alone. A plain boolean, so gomobile binds it and the
 	// c abi settings json carries it.
 	ProvideExtenderWebRtc bool
+	// ProvideExtenderPrivate runs the extender role in private mode: the
+	// operator configured shared secrets, so the platform's unauthenticated
+	// public activation would only be refused. The role skips public
+	// activation, public discovery, the gossip node and the feed service, and
+	// attaches no webrtc answerer, matching the 3.23-fix provider. The secrets
+	// themselves reach the server through connect's provided secrets
+	// (extender.SetProvidedExtenderSecrets). False, the default, is an open
+	// extender. A plain boolean, so gomobile binds it and the c abi settings
+	// json carries it.
+	ProvideExtenderPrivate bool
 	// DisableExtenderTcp443, DisableExtenderUdp443 and DisableExtenderUdp4053
 	// turn the extender role's socket carriers off individually. False, the
 	// default, serves the carrier. The sn miner fills them from its carrier
@@ -2787,6 +2797,7 @@ func newDeviceLocalWithOverridesForPlatform(
 		// are installed here (G2, L2)
 		provider.extenderDnsPrivilegedPort = settings.ProvideExtenderDnsPrivilegedPort
 		provider.extenderWebRtc = settings.ProvideExtenderWebRtc
+		provider.extenderPrivate = settings.ProvideExtenderPrivate
 		provider.extenderDisableTcp = settings.DisableExtenderTcp443
 		provider.extenderDisableUdp443 = settings.DisableExtenderUdp443
 		provider.extenderDisableUdp4053 = settings.DisableExtenderUdp4053

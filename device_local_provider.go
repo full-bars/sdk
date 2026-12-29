@@ -76,6 +76,10 @@ type deviceLocalProvider struct {
 	// whether the extender role serves the peer-to-peer webrtc carrier, the
 	// device's ProvideExtenderWebRtc (connect/EXTENDER.md S8)
 	extenderWebRtc bool
+	// whether the operator configured shared secrets, the device's
+	// ProvideExtenderPrivate: the role skips public activation, discovery and
+	// gossip
+	extenderPrivate bool
 	// the extender role's per-carrier off switches, read when a role builds
 	// and updated live through DeviceLocal.SetProvideExtenderCarriers
 	extenderDisableTcp     bool
@@ -2062,6 +2066,7 @@ func (self *deviceLocalProvider) extenderSettings() (*deviceLocalExtenderSetting
 		DnsPort:                    connect.ExtenderDnsPort,
 		DnsPrivilegedPort:          self.extenderDnsPrivilegedPort,
 		WebRtcCarrier:              self.extenderWebRtc,
+		Private:                    self.extenderPrivate,
 		DisableTcp:                 self.extenderDisableTcp,
 		DisableUdp443:              self.extenderDisableUdp443,
 		DisableUdp4053:             self.extenderDisableUdp4053,
