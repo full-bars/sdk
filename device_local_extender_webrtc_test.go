@@ -254,8 +254,8 @@ func newTestOfferAnswererStub() *testOfferAnswererStub {
 func (self *testOfferAnswererStub) AnswerWebRtcExtenderOffer(
 	ctx context.Context,
 	offer webrtc.SessionDescription,
-) (webrtc.SessionDescription, error) {
-	return offer, nil
+) (webrtc.SessionDescription, <-chan struct{}, error) {
+	return offer, nil, nil
 }
 
 // Root cause: no device dialed the webrtc carrier: nothing installed a
