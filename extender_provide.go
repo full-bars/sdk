@@ -707,6 +707,12 @@ type deviceLocalExtenderSettings struct {
 	// (DeviceLocalSettings.ProvideExtenderDnsPrivilegedPort), off on every app
 	// and on in the sn miner. A failed 53 bind leaves the carrier on DnsPort.
 	DnsPrivilegedPort bool
+	// Per-carrier off switches (DeviceLocalSettings.DisableExtender*): a
+	// disabled socket carrier is not bound and not offered. The webrtc
+	// carrier has its own WebRtcCarrier switch.
+	DisableTcp     bool
+	DisableUdp443  bool
+	DisableUdp4053 bool
 	// PortMapping asks the router to forward the carriers that bound to this
 	// device (connect EXTENDER.md S10). The provider fills it from the device's
 	// setting (DeviceLocal.GetProvideExtenderPortMapping), off on every app
@@ -1013,6 +1019,30 @@ func (self *DeviceLocal) SetProvideExtenderPortMapping(portMapping bool) {
 		provider.setExtenderPortMapping(portMapping)
 	}
 	self.extenderProvideMonitor.NotifyAll()
+}
+
+// SetProvideExtenderCarriers applies the extender role's per-carrier switches
+// at once: tcp 443, udp 443, udp 4053 and the dns 53 bind. A running role is
+// replaced by one serving exactly these carriers, and a future role reads the
+// same settings, so a control change applies live. The webrtc carrier keeps
+// its own ProvideExtenderWebRtc setting.
+func (self *DeviceLocal) SetProvideExtenderCarriers(tcp443, udp443, udp4053, dns53 bool) {
+	if self.hostedIncompatibleGuarded("SetProvideExtenderCarriers") {
+		return
+	}
+	self.stateLock.Lock()
+	self.settings.DisableExtenderTcp443 = !tcp443
+	self.settings.DisableExtenderUdp443 = !udp443
+	self.settings.DisableExtenderUdp4053 = !udp4053
+	self.settings.ProvideExtenderDnsPrivilegedPort = dns53
+	provider := self.provider
+	self.stateLock.Unlock()
+	if provider != nil {
+		provider.setExtenderCarriers(!tcp443, !udp443, !udp4053, dns53)
+	}
+	if self.extenderProvideMonitor != nil {
+		self.extenderProvideMonitor.NotifyAll()
+	}
 }
 
 // The lag.dev measurements setting of this device (lag.dev/PLAN.md C4,

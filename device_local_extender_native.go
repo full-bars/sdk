@@ -383,7 +383,21 @@ func newDeviceLocalExtender(
 	// carrier (G2). With the carrier the role runs without the port, which is
 	// then one more bind the server reports failing (C2a): an extender behind
 	// nat is accepted on the webrtc test alone
-	if tcpListener, err := self.listenTcp(); err == nil {
+	if self.settings.DisableTcp {
+		if self.webRtcAvailable() {
+			self.log.Infof(
+				"[extender]provide tcp %d disabled by setting, the role runs on the webrtc carrier\n",
+				self.settings.TcpPort,
+			)
+			self.startedOnWebRtc = true
+			self.startServing(nil)
+		} else {
+			self.log.Infof(
+				"[extender]provide tcp %d disabled by setting and no webrtc signaling, the role is off\n",
+				self.settings.TcpPort,
+			)
+		}
+	} else if tcpListener, err := self.listenTcp(); err == nil {
 		self.startServing(tcpListener)
 	} else if self.webRtcAvailable() {
 		self.log.Infof(
@@ -805,11 +819,15 @@ func (self *deviceLocalExtender) ports() map[int][]connect.ExtenderConnectMode {
 	for _, carrier := range []struct {
 		port        int
 		connectMode connect.ExtenderConnectMode
+		disabled    bool
 	}{
-		{port: self.settings.TcpPort, connectMode: connect.ExtenderConnectModeTcpTls},
-		{port: self.settings.UdpPort, connectMode: connect.ExtenderConnectModeQuic},
-		{port: self.settings.DnsPort, connectMode: connect.ExtenderConnectModeDns},
+		{port: self.settings.TcpPort, connectMode: connect.ExtenderConnectModeTcpTls, disabled: self.settings.DisableTcp},
+		{port: self.settings.UdpPort, connectMode: connect.ExtenderConnectModeQuic, disabled: self.settings.DisableUdp443},
+		{port: self.settings.DnsPort, connectMode: connect.ExtenderConnectModeDns, disabled: self.settings.DisableUdp4053},
 	} {
+		if carrier.disabled {
+			continue
+		}
 		ports[carrier.port] = append(ports[carrier.port], carrier.connectMode)
 	}
 	return ports
@@ -1172,6 +1190,10 @@ func (self *deviceLocalExtender) measurementSettings(settings *extender.Extender
 // that could not take tcp 443 waits for it here first (G2).
 func (self *deviceLocalExtender) run() {
 	if self.currentServer() == nil {
+		if self.settings.DisableTcp {
+			<-self.ctx.Done()
+			return
+		}
 		tcpListener := self.waitForTcp()
 		if tcpListener == nil {
 			return

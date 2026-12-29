@@ -76,6 +76,11 @@ type deviceLocalProvider struct {
 	// whether the extender role serves the peer-to-peer webrtc carrier, the
 	// device's ProvideExtenderWebRtc (connect/EXTENDER.md S8)
 	extenderWebRtc bool
+	// the extender role's per-carrier off switches, read when a role builds
+	// and updated live through DeviceLocal.SetProvideExtenderCarriers
+	extenderDisableTcp     bool
+	extenderDisableUdp443  bool
+	extenderDisableUdp4053 bool
 	// extenderRoleChanged, when set, is called after a role asked to be replaced
 	// and has been, which the device's watch of the status must hear of (F3)
 	extenderRoleChanged func()
@@ -2057,6 +2062,9 @@ func (self *deviceLocalProvider) extenderSettings() (*deviceLocalExtenderSetting
 		DnsPort:                    connect.ExtenderDnsPort,
 		DnsPrivilegedPort:          self.extenderDnsPrivilegedPort,
 		WebRtcCarrier:              self.extenderWebRtc,
+		DisableTcp:                 self.extenderDisableTcp,
+		DisableUdp443:              self.extenderDisableUdp443,
+		DisableUdp4053:             self.extenderDisableUdp4053,
 		SignalingManager:           self.signalingManager,
 		DnsTld:                     connect.DefaultExtenderDnsTld,
 		ApiUrlV4:                   networkSpace.GetApiUrlV4(),
@@ -2134,6 +2142,38 @@ func (self *deviceLocalProvider) setExtenderPortMapping(portMapping bool) {
 	self.extenderActivatorState = nil
 	self.setExtenderEnabledWithLock(true)
 	// the watch of the status holds the old role's channel (F3)
+	if self.extenderRoleChanged != nil {
+		self.extenderRoleChanged()
+	}
+}
+
+// setExtenderCarriers updates the per-carrier off switches and the dns 53
+// bind, replacing a running role when any of them changed. The webrtc carrier
+// keeps its own ProvideExtenderWebRtc setting.
+func (self *deviceLocalProvider) setExtenderCarriers(disableTcp, disableUdp443, disableUdp4053, dnsPrivileged bool) {
+	self.extenderLock.Lock()
+	defer self.extenderLock.Unlock()
+	if self.extenderDisableTcp == disableTcp &&
+		self.extenderDisableUdp443 == disableUdp443 &&
+		self.extenderDisableUdp4053 == disableUdp4053 &&
+		self.extenderDnsPrivilegedPort == dnsPrivileged {
+		return
+	}
+	self.extenderDisableTcp = disableTcp
+	self.extenderDisableUdp443 = disableUdp443
+	self.extenderDisableUdp4053 = disableUdp4053
+	self.extenderDnsPrivilegedPort = dnsPrivileged
+	current, closed := func() (*deviceLocalExtender, bool) {
+		self.stateLock.Lock()
+		defer self.stateLock.Unlock()
+		return self.extender, self.closed
+	}()
+	if closed || current == nil {
+		return
+	}
+	self.setExtenderEnabledWithLock(false)
+	self.extenderActivatorState = nil
+	self.setExtenderEnabledWithLock(true)
 	if self.extenderRoleChanged != nil {
 		self.extenderRoleChanged()
 	}
