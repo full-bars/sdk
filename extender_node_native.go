@@ -4,6 +4,7 @@ package sdk
 
 import (
 	"context"
+	"net"
 	"sync"
 
 	ma "github.com/multiformats/go-multiaddr"
@@ -183,7 +184,21 @@ func spaceExtenderNodeSettings(
 	settings.ExtenderListener = listener
 	settings.ListenAddrs = listenAddrs
 	if clientStrategySettings != nil {
-		settings.ConnectSettings = &clientStrategySettings.ConnectSettings
+		if wrap := extenderNodeConnWrapper(); wrap != nil {
+			// the node takes its own copy so the space's shared settings and
+			// the rest of its traffic keep no wrapper
+			copied := clientStrategySettings.ConnectSettings
+			previousWrap := copied.ConnWrapper
+			copied.ConnWrapper = func(conn net.Conn) net.Conn {
+				if previousWrap != nil {
+					conn = previousWrap(conn)
+				}
+				return wrap(conn)
+			}
+			settings.ConnectSettings = &copied
+		} else {
+			settings.ConnectSettings = &clientStrategySettings.ConnectSettings
+		}
 	}
 	return settings
 }
