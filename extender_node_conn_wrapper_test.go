@@ -153,3 +153,48 @@ func TestSpaceExtenderNodeSettingsWrapsNodeDialsOnly(t *testing.T) {
 		t.Fatalf("dial count = %d, want 3", sharedDials)
 	}
 }
+
+// With no existing wrapper on the space settings, the node's copy carries the
+// hook alone and the shared settings stay with no wrapper at all.
+func TestSpaceExtenderNodeSettingsHookWithoutExistingWrapper(t *testing.T) {
+	previous := SetExtenderNodeConnWrapper(nil)
+	t.Cleanup(func() { SetExtenderNodeConnWrapper(previous) })
+
+	strategySettings := connect.DefaultClientStrategySettings()
+	strategySettings.ConnectSettings.DialContextSettings = &connect.DialContextSettings{
+		DialContext: func(ctx context.Context, network string, address string) (net.Conn, error) {
+			return &nodeDialTestConn{}, nil
+		},
+	}
+	var hookCalls int
+	SetExtenderNodeConnWrapper(func(conn net.Conn) net.Conn {
+		hookCalls++
+		return conn
+	})
+	nodeSettings := spaceExtenderNodeSettings(
+		NewNetworkSpaceKey("space.example", "main"),
+		&NetworkSpaceValues{},
+		gossip.NodeRoleExtender,
+		nil,
+		nil,
+		nil,
+		nil,
+		strategySettings,
+		nil,
+	)
+	if strategySettings.ConnectSettings.ConnWrapper != nil {
+		t.Fatal("the hook set ConnWrapper on the space's shared settings")
+	}
+	if nodeSettings.ConnectSettings == &strategySettings.ConnectSettings {
+		t.Fatal("the node did not get its own copy")
+	}
+	if nodeSettings.ConnectSettings.ConnWrapper == nil {
+		t.Fatal("the node's copy carries no ConnWrapper")
+	}
+	if _, err := nodeSettings.ConnectSettings.DialContext(context.Background(), "tcp", "192.0.2.1:443"); err != nil {
+		t.Fatal(err)
+	}
+	if hookCalls != 1 {
+		t.Fatalf("the hook saw %d dials, want 1", hookCalls)
+	}
+}
