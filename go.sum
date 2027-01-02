@@ -29,10 +29,10 @@ github.com/filecoin-project/go-clock v0.1.0 h1:SFbYIM75M8NnFm1yMHhN9Ahy3W5bEZV9g
 github.com/filecoin-project/go-clock v0.1.0/go.mod h1:4uB/O4PvOjlx1VCMdZ9MyDZXRm//gkj1ELEbxfI1AZs=
 github.com/flynn/noise v1.1.0 h1:KjPQoQCEFdZDiP03phOvGi11+SVVhBG2wOWAorLsstg=
 github.com/flynn/noise v1.1.0/go.mod h1:xbMo+0i6+IGbYdJhF31t2eR1BIU0CYc12+BNAKwUTag=
-github.com/full-bars/connect v0.0.0-20270101183505-9e14c99fa001 h1:9W3Gymg58pFJFeU9UICtPQr2nvGVskLKkAkAbtdI1xo=
-github.com/full-bars/connect v0.0.0-20270101183505-9e14c99fa001/go.mod h1:Y1ucyrBUvGaIN5dlsgsCe7RgNP8Rxq+4q2qoQ5XcvGc=
-github.com/full-bars/connect/sctp v0.0.0-20270101183505-9e14c99fa001 h1:7RI5wh4eeROYf8vVRaFBK1hepSuD/sJIl2LULOEhhT0=
-github.com/full-bars/connect/sctp v0.0.0-20270101183505-9e14c99fa001/go.mod h1:MSzBgr5S6RCjNunlEx/aTnQmA4V6aMwXXYuXqYBtRgc=
+github.com/full-bars/connect v0.0.0-20270102113334-16aa94e2980e h1:rtgTofwJV4rhiG2BVhy89MYyaksCTEZxOr4Bpb+M5x8=
+github.com/full-bars/connect v0.0.0-20270102113334-16aa94e2980e/go.mod h1:Y1ucyrBUvGaIN5dlsgsCe7RgNP8Rxq+4q2qoQ5XcvGc=
+github.com/full-bars/connect/sctp v0.0.0-20270102113334-16aa94e2980e h1:nDNsLiuPpM+B5CkuAZ6B19J3xh/gbZGmB1Btea2dNb0=
+github.com/full-bars/connect/sctp v0.0.0-20270102113334-16aa94e2980e/go.mod h1:MSzBgr5S6RCjNunlEx/aTnQmA4V6aMwXXYuXqYBtRgc=
 github.com/golang-jwt/jwt/v5 v5.4.0 h1:jJN4zDEjOuLrf58D7fEGYMrWDiGczMt+IavHmCc8lvM=
 github.com/golang-jwt/jwt/v5 v5.4.0/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/google/btree v1.1.3 h1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=
